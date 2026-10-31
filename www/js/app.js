@@ -161,9 +161,10 @@ function loginView() {
       email,
       password
     });
-
+    
     if (error) {
-      toast('Email atau password salah');
+      toast('Login gagal: ' + error.message);
+      console.error('Supabase login error:', error);
     } else {
       start();
     }
