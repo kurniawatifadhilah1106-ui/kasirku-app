@@ -82,9 +82,98 @@ async function start() {
   me = p; shell(); syncQueue();
 }
 function loginView() {
-  $('#app').innerHTML = `<div class="login"><h2 class="or">KasirKu</h2><label>Email</label><input id="e" type="email"><label>Password</label><input id="p" type="password"><br><br><button class="btn full" id="go">Masuk</button></div>`;
-  const go = async () => { const { error } = await db.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value }); if (error) toast('Email atau password salah'); else start(); };
-  $('#go').onclick = go; $('#p').onkeydown = e => e.key === 'Enter' && go();
+  $('#app').innerHTML = `
+    <div class="login">
+      <h2 class="or">KasirKu</h2>
+
+      <label>Email</label>
+      <input
+        id="e"
+        type="email"
+        autocomplete="username"
+        placeholder="Masukkan email"
+      >
+
+      <label>Password</label>
+      <div style="position:relative; width:100%;">
+        <input
+          id="p"
+          type="password"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="Masukkan password"
+          style="width:100%; box-sizing:border-box; padding-right:50px;"
+        >
+
+        <button
+          type="button"
+          id="togglePassword"
+          aria-label="Tampilkan password"
+          aria-pressed="false"
+          style="
+            position:absolute;
+            right:8px;
+            top:50%;
+            transform:translateY(-50%);
+            border:none;
+            background:transparent;
+            cursor:pointer;
+            font-size:20px;
+            padding:6px;
+            width:auto;
+          "
+        >👁️</button>
+      </div>
+
+      <br><br>
+      <button class="btn full" id="go">Masuk</button>
+    </div>
+  `;
+  // Tampilkan / sembunyikan password
+  const passwordInput = $('#p');
+  const toggle = $('#togglePassword');
+
+  toggle.onclick = () => {
+    const tampil = passwordInput.type === 'password';
+
+    passwordInput.type = tampil ? 'text' : 'password';
+    toggle.textContent = tampil ? '🙈' : '👁️';
+    toggle.setAttribute(
+      'aria-label',
+      tampil ? 'Sembunyikan password' : 'Tampilkan password'
+    );
+    toggle.setAttribute('aria-pressed', String(tampil));
+  };
+
+  // Proses login
+  const go = async () => {
+    const email = $('#e').value.trim();
+    const password = $('#p').value;
+
+    if (!email || !password) {
+      toast('Email dan password wajib diisi');
+      return;
+    }
+
+    const { error } = await db.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) {
+      toast('Email atau password salah');
+    } else {
+      start();
+    }
+  };
+
+  $('#go').onclick = go;
+
+  $('#p').onkeydown = e => {
+    if (e.key === 'Enter') go();
+  };
 }
 function shell() {
   $('#app').innerHTML = `<header><b class="or">KasirKu</b><span class="mut"><b id="qb"></b> ${esc(me.nama)} (${me.role}) <button class="btn ghost sm" id="out">Keluar</button></span></header>
