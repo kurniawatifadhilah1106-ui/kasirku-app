@@ -36,5 +36,3 @@ table{width:100%;border-collapse:collapse;margin:6px 0 14px;background:#fff}th{b
 /* Tambahan untuk tampilan aplikasi Android */
 html,body{overscroll-behavior-y:none}
 body{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-html.native{-webkit-user-select:none;user-select:none}
-html.native input,html.native select,html.native textarea{-webkit-user-select:text;user-select:text}
