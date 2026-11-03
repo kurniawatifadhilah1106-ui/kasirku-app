@@ -36,3 +36,10 @@ table{width:100%;border-collapse:collapse;margin:6px 0 14px;background:#fff}th{b
 /* Tambahan untuk tampilan aplikasi Android */
 html,body{overscroll-behavior-y:none}
 body{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* v2: pembayaran, QRIS, rekening, peringatan */
+.warn{background:var(--os);color:var(--br);padding:10px 12px;border-radius:12px;margin:8px 0;font-size:13px}
+.qris{text-align:center;margin:8px 0}.qris img{max-width:100%;max-height:340px;border-radius:12px;background:#fff;border:1px solid #eee}
+.ci{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee}
+.bank{align-items:center;padding:8px 0;border-bottom:1px solid #eee}
+.qty button[data-q="del"]{width:32px}

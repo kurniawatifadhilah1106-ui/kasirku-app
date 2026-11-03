@@ -8,12 +8,77 @@ Semua build dilakukan di **GitHub** (gratis untuk pemakaian ringan). Kamu **tida
 |---|---|
 | `www/` | Aplikasi webmu (HTML/JS/CSS). **Di sinilah kamu mengedit kode.** |
 | `www/config.js` | URL dan anon key Supabase. Isi sebelum build. |
-| `www/js/native.js` | Fitur khusus Android: bagikan file, struk PDF, tombol Back. |
+| `www/js/native.js` | Jembatan ke Android: bagikan file, tombol Back (plugin didaftarkan lewat `registerPlugin`). |
+| `www/js/print.js` | Susunan struk (58/80 mm), ESC/POS untuk printer thermal, struk PDF. |
+| `www/js/barcode.js` | Barcode batang EAN-13/Code128, label PDF dan label thermal. |
+| `www/js/modul.js` | Pengaturan (QRIS, rekening, kertas, printer), Akun, HPP, pemilih printer. |
+| `android/.../BtPrinterPlugin.java` | Plugin printer Bluetooth (SPP) untuk Android. |
+| `docs/migrasi_v2.sql` | **Migrasi database v2 (wajib dijalankan sekali).** |
 | `android/` | Proyek Android hasil Capacitor (sudah disiapkan, jarang perlu disentuh). |
-| `tests/` | Tes otomatis "black-box" (Playwright), 12 skenario. |
+| `tests/` | Tes otomatis "black-box" (Playwright), 44 skenario. |
 | `.github/workflows/` | Robot GitHub: `build-android.yml` (pilih output), `tes.yml`, `buat-keystore.yml`. |
 | `resources/` | Sumber ikon dan splash (oranye, tas belanja "K"). |
 | `docs/` | `schema_kasir_terpadu.sql` dan README web lama. |
+
+---
+
+---
+
+## Update v2: langkah WAJIB sebelum build
+
+Versi ini menambah QRIS dan rekening transfer, halaman pembayaran berdetail, cetak struk ke printer Bluetooth, HPP, kelola akun, barcode batang, dan mode full online.
+
+### 1. Jalankan migrasi database (sekali saja)
+Buka Supabase → **SQL Editor → New query**, tempel isi `docs/migrasi_v2.sql`, lalu **Run**. Aman dijalankan ulang. Isinya:
+- kolom QRIS, rekening, ukuran kertas, dan teks bawah struk di pengaturan toko;
+- status **aktif/nonaktif** akun, dan pengaman supaya admin terakhir tidak bisa dinonaktifkan;
+- tabel HPP (bahan, rakitan, item rakitan) yang **hanya bisa diakses admin**.
+
+> Akun yang sudah ada otomatis tetap aktif. **Akun baru** (daftar sendiri atau dibuat lewat Dashboard Supabase) mulai dari **nonaktif** sampai admin mengaktifkannya di menu **Akun**. Ini menutup celah kalau pendaftaran publik Supabase masih terbuka.
+
+Kalau lupa menjalankan migrasi, menu baru menampilkan pesan kuning "Database belum dimigrasi".
+
+### 2. Pengaturan Supabase untuk tambah akun dari aplikasi
+Menu **Akun → + Tambah akun** membuat akun lewat pendaftaran Supabase. Agar berhasil:
+- **Authentication → Providers → Email → "Allow new users to sign up"** harus aktif.
+- Kalau **"Confirm email"** aktif, orang yang dibuatkan akun harus konfirmasi lewat email dulu. Untuk toko kecil biasanya dimatikan.
+- Alternatif tanpa itu: buat user di **Dashboard → Authentication → Users → Add user**, lalu aktifkan di menu Akun.
+
+### 3. Build ulang APK
+Ada izin baru (Bluetooth) dan plugin Android baru, jadi build ulang lewat GitHub Actions seperti biasa dan pasang APK barunya.
+
+## Cara memakai fitur v2
+
+**Halaman pembayaran.** Menampilkan jumlah barang, daftar item beserta harga, dan tombol **− / +** serta **✕** untuk pembeli yang batal membeli sebagian. Total ikut berubah. Kalau semua dihapus, pembayaran otomatis dibatalkan. Metode **QRIS** menampilkan gambar QRIS toko, metode **Transfer** menampilkan daftar rekening (ada tombol Salin).
+
+**QRIS dan rekening (admin).** Menu **Pengaturan → Pembayaran**. Unggah gambar QRIS (bisa diganti atau dihapus kapan saja) dan tambah, ubah, atau hapus rekening/e-wallet sendiri, tanpa menyentuh kode. Nama toko juga diganti di **Pengaturan → Identitas toko**, dan langsung tampil di header serta struk.
+
+**Struk dan printer.**
+1. Pasangkan (pairing) printer di **Pengaturan Bluetooth HP** (PIN biasanya `0000` atau `1234`).
+2. Di aplikasi: **Pengaturan → Struk dan printer → Pilih printer** (kasir bisa lewat menu **Profil**). Pilihan printer berlaku per HP.
+3. Pilih **ukuran kertas 58 mm atau 80 mm** (satu pengaturan untuk semua HP).
+4. Tekan **Tes cetak**. Setelah itu tombol **Cetak struk** (setelah bayar, dan di menu Transaksi) langsung mencetak. **Bagikan PDF** tetap tersedia sebagai cadangan.
+- Mendukung printer thermal **Bluetooth klasik (SPP) dengan perintah ESC/POS**, yaitu jenis yang paling umum. Printer yang hanya BLE, USB, atau WiFi belum didukung.
+- Menu **Transaksi**: ketuk transaksi untuk melihat bukti struk, lalu cetak atau bagikan sebagai PDF.
+
+**HPP (admin).** Menu **HPP** punya dua tab:
+- **Bahan**: nama, satuan, harga per satuan (ada bantuan hitung dari harga kemasan). CRUD penuh.
+- **Rakitan / resep**: produk jadi dari beberapa bahan. HPP per porsi = (total harga bahan + biaya lain) ÷ hasil porsi. Hubungkan ke produk, lalu tekan **Terapkan ke modal** untuk menyalin HPP ke harga modal produk (atau **Terapkan semua**). Kalau harga bahan naik, HPP rakitan ikut berubah dan tombol Terapkan muncul lagi. Contoh: kopi 10 gram × Rp200 + susu 150 ml × Rp20 + gula 20 gram × Rp15 + biaya lain Rp1.500 = **Rp6.800**.
+
+**Akun dan hak akses (admin).** Menu **Akun**: lihat semua akun, ubah nama, jadikan Admin atau Kasir, aktifkan atau nonaktifkan, dan tambah akun kasir. Admin tidak bisa menurunkan atau menonaktifkan dirinya sendiri, dan sistem menolak kalau itu membuat admin aktif habis. Kasir hanya melihat menu Kasir, Barang (tanpa edit), Transaksi miliknya, dan Profil. Akun nonaktif tidak bisa masuk atau mencatat transaksi.
+
+**Barcode batang.**
+- Scan kamera kini membaca barcode batang (EAN-13/8, UPC, Code128/39/93, ITF) dan QR. Di Kasir, barang dengan barcode atau SKU yang sama persis **langsung masuk keranjang**.
+- **Scanner barcode USB/Bluetooth** (yang mengetik angka lalu Enter) juga langsung bekerja di kolom pencarian Kasir.
+- Form barang: tombol 🎲 membuat barcode EAN-13 internal otomatis, lengkap dengan pratinjau batang.
+- Tombol **Label** di daftar barang: cetak lembar label A4 (PDF) atau satu label ke printer thermal.
+
+**Mode full online.** Transaksi hanya bisa dicatat saat ada internet; antrean offline dimatikan. Aktifkan kembali dengan `onlineOnly: false` di `www/config.js`.
+
+## Yang BELUM terbukti
+- **Printer asli belum diuji.** Kode Java dikompilasi terhadap API Android sungguhan dan isi cetakan (ESC/POS) diuji lewat tiruan, tapi belum ada uji dengan printer fisik. Kalau tidak mau mencetak, kirim merek/tipe printernya dan pesan error yang muncul.
+- Scan kamera di HP asli dan build Gradle pertama juga belum diuji di sini.
+- Perbaikan penting: versi sebelumnya memanggil plugin Android dengan cara yang salah (`Capacitor.Plugins`), sehingga **Bagikan PDF/CSV, cetak struk, dan tombol Back kemungkinan tidak jalan di HP**. Sudah diperbaiki dengan `registerPlugin`, dan tes kini meniru perilaku Capacitor yang asli.
 
 ---
 
@@ -40,7 +105,7 @@ Butuh [Node.js](https://nodejs.org) 22 ke atas.
 npm install
 npm run serve        # buka http://localhost:4173/demo.html (data contoh)
 npx playwright install chromium
-npm test             # jalankan 12 tes otomatis
+npm test             # jalankan 44 tes otomatis
 ```
 
 ## Langkah 3. Taruh di GitHub
@@ -134,10 +199,11 @@ Tips menjaga kompatibilitas: jangan mengubah nama kolom/RPC Supabase secara dras
 
 ## Batasan yang perlu kamu tahu
 
-- **Printer thermal Bluetooth belum ada.** Struk berupa PDF. Cetak langsung ke printer butuh plugin tambahan, bisa menyusul.
-- **Antrean transaksi offline** disimpan di `localStorage` WebView. Kalau pengguna menekan "Hapus data aplikasi" sebelum tersinkron, transaksi itu hilang. Cukup untuk awal; idealnya dipindah ke SQLite nanti.
-- **Login butuh internet** pada pertama kali. Setelah itu kasir bisa jalan offline dengan data tersimpan (sama seperti versi web).
-- Scan barcode memakai kamera lewat `html5-qrcode`. Kecepatan bervariasi menurut HP.
+- Printer yang didukung: thermal **Bluetooth klasik (SPP) ESC/POS**. BLE-only, USB, dan WiFi belum.
+- Pembuatan akun dari aplikasi memakai pendaftaran Supabase (lihat bagian Update v2). Pengelolaan penuh (hapus akun, reset password) tetap di Dashboard Supabase.
+- Login butuh internet. Mode offline dimatikan secara default (`onlineOnly`).
+- Scan barcode memakai kamera lewat `html5-qrcode`. Kecepatan bervariasi menurut HP. Scanner Bluetooth/USB lebih cepat dan stabil.
+- Akun nonaktif masih bisa *membaca* daftar barang. Yang diblokir: login di aplikasi, transaksi, dan buka shift.
 
 ## Kalau ada masalah
 
@@ -147,5 +213,8 @@ Tips menjaga kompatibilitas: jangan mengubah nama kolom/RPC Supabase secara dras
 | Tes gagal | Buka run-nya, unduh artifact `laporan-tes` (ada screenshot dan video). |
 | Build gagal di Gradle/SDK | Salin 30 baris terakhir log merah dan kirim ke saya. |
 | App terbuka tapi layar putih | Cek `www/config.js` dan koneksi internet saat pertama dibuka. |
+| Struk tidak keluar di printer | Pastikan printer menyala, sudah di-pairing, dan tidak tersambung ke HP lain. Coba **Tes cetak**. Kalau gagal, cek apakah printer BLE-only. |
+| Menu baru menampilkan "Database belum dimigrasi" | Jalankan `docs/migrasi_v2.sql` di Supabase. |
+| Akun baru tidak bisa masuk | Akun baru nonaktif. Aktifkan di menu Akun. Cek juga "Confirm email" di Supabase. |
 | "App not installed" di HP | Ada versi lama dengan tanda tangan berbeda (debug vs release). Uninstall dulu. |
 | Scan kamera tidak muncul | Izin kamera ditolak. Pengaturan HP → Aplikasi → KasirKu → Izin → Kamera. |
