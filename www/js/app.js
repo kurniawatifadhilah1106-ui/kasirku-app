@@ -1,32 +1,19 @@
 // Fitur tambahan: Dashboard, Riwayat Transaksi, Riwayat Stok, Pengaturan Toko
 function views(c) {
-  const { db, $, esc, rp, num, toast, modal, lbl, isAdmin } = c;
+  const { db, $, esc, rp, num, toast, modal, lbl, isAdmin, can } = c;
   const wib = t => new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const box = (a, b, cl = '') => `<div class="box"><span class="mut">${a}</span><b class="${cl}">${b}</b></div>`;
 
   async function dashboard() {
     const el = $('#main'); el.innerHTML = '<p class="empty">Memuat…</p>';
-    const [d, s, low, al] = await Promise.all([db.rpc('dashboard_today'), db.from('v_stock_summary').select('*').maybeSingle(), db.from('low_stock_products').select('*').limit(20), isAdmin() ? db.from('v_stock_alerts').select('*').limit(20) : { data: [] }]);
+    const [d, s, low, bhn] = await Promise.all([db.rpc('dashboard_today'), db.from('v_stock_summary').select('*').maybeSingle(), db.from('low_stock_products').select('*').limit(20), can('hpp.lihat') ? db.from('hpp_bahan').select('nama,satuan,stok,stok_minimum') : { data: [] }]);
     if (d.error) return toast(d.error.message);
-    const x = d.data[0] || {}, p = x.persen_vs_kemarin, S = s.data || {};
-    el.innerHTML = `<h3 style="margin:4px 0">Hari ini</h3><div class="grid">${box('Penjualan', rp(x.penjualan_hari_ini), 'or')}${box('vs Kemarin', p == null ? '-' : (p >= 0 ? '+' : '') + p + '%')}${box('Transaksi', num(x.jumlah_transaksi))}${box('Produk keluar', num(x.produk_keluar))}${box('Jenis item', num(x.jenis_item))}${isAdmin() ? box('Est. laba', rp(x.estimasi_laba)) : box('Kemarin', rp(x.penjualan_kemarin))}</div>
+    const x = d.data[0] || {}, p = x.persen_vs_kemarin, S = s.data || {}, fq = n => (Math.round(num(n) * 100) / 100).toLocaleString('id-ID');
+    const bahanRendah = (bhn.data || []).filter(b => num(b.stok_minimum) > 0 && num(b.stok) <= num(b.stok_minimum));
+    const adm = can('modal.lihat');
+    el.innerHTML = `<h3 style="margin:4px 0">Hari ini</h3><div class="grid">${box('Total Penjualan', rp(x.penjualan_hari_ini), 'or')}${adm ? box('Modal Barang Terjual', rp(x.modal_terjual)) + box('Laba Kotor', rp(x.estimasi_laba)) : box('vs Kemarin', p == null ? '-' : (p >= 0 ? '+' : '') + p + '%')}${box('Jumlah Transaksi', num(x.jumlah_transaksi))}${box('Produk Terjual', num(x.produk_keluar))}${adm ? box('Margin Laba Kotor', num(x.margin_persen) + '%') : box('Kemarin', rp(x.penjualan_kemarin))}</div>
     <h3>Status stok</h3><div class="grid">${box('Aman', num(S.stok_aman))}${box('Hampir habis', num(S.hampir_habis))}${box('Habis', num(S.stok_habis))}</div>
-    <h3>Perlu restok</h3>${(low.data || []).map(r => `<div class="card"><div class="grow"><b>${esc(r.nama)}</b><div class="mut">Sisa ${r.stok} ${esc(r.satuan)} (min ${r.stok_minimum})</div></div><span class="st ${r.stok == 0 ? 'habis' : 'menipis'}">${r.stok == 0 ? 'Habis' : 'Menipis'}</span></div>`).join('') || '<p class="mut">Semua stok aman.</p>'}
-    ${isAdmin() ? `<h3>Perlu dicek (penjualan offline / stok minus)</h3>${(al.data || []).map(r => `<div class="card"><div class="grow"><b>${esc(r.nama_produk)}</b><div class="mut">${esc(r.catatan)} · ${wib(r.created_at)}</div></div><button class="btn ghost sm" data-ck="${r.id}">Sudah dicek</button></div>`).join('') || '<p class="mut">Tidak ada.</p>'}` : ''}`;
-    el.onclick = async e => { const id = e.target.dataset.ck; if (!id) return; const { error } = await db.rpc('tandai_sudah_dicek', { p_movement_id: +id }); error ? toast(error.message) : dashboard(); };
-  }
-
-  async function transaksi() {
-    const el = $('#main'); const { data, error } = await db.from('v_transactions').select('*').order('created_at', { ascending: false }).limit(50);
-    if (error) return toast(error.message);
-    el.innerHTML = '<b>50 transaksi terakhir</b>' + (data.map(t => `<div class="card" data-t="${t.id}" style="cursor:pointer"><div class="grow"><b>${t.kode}</b><div class="mut">${wib(t.created_at)} · ${t.jumlah_barang} item · ${t.metode_bayar.toUpperCase()}</div></div><div style="text-align:right"><b class="or">${rp(t.total)}</b><div class="mut">Lihat struk ›</div></div></div>`).join('') || '<p class="empty">Belum ada transaksi.</p>');
-    el.onclick = async e => { const k = e.target.closest('[data-t]'); if (!k) return; const t = data.find(x => x.id == k.dataset.t);
-      const st = await c.getStore(); const { data: it } = await db.from('transaction_items').select('nama_produk,jumlah,harga_satuan,subtotal').eq('transaction_id', t.id);
-      const r = { toko: st, kode: t.kode, waktu: wib(t.created_at), metode: t.metode_bayar, items: it || [], total: t.total, bayar: t.bayar, kembalian: t.kembalian, lebar: st.lebar_kertas, rp };
-      const m = modal(`<div style="text-align:center"><b>${esc(st.nama_toko || 'KasirKu')}</b><div class="mut">${esc(st.alamat || '')} ${esc(st.telepon || '')}</div></div><h3>${t.kode}</h3><div class="mut">${wib(t.created_at)} · ${t.metode_bayar.toUpperCase()}</div>${(it || []).map(i => `<div class="kv"><span>${esc(i.nama_produk)} ×${i.jumlah}<br><span class="mut">${rp(i.harga_satuan)}</span></span><span>${rp(i.subtotal)}</span></div>`).join('')}<hr><div class="kv"><b>Total</b><b>${rp(t.total)}</b></div><div class="kv"><span>${t.metode_bayar === 'tunai' ? 'Tunai' : 'Dibayar via ' + t.metode_bayar.toUpperCase()}</span><span>${rp(t.bayar)}</span></div><div class="kv"><span>Kembalian</span><span>${rp(t.kembalian)}</span></div><div class="mut" style="text-align:center;margin-top:6px">${esc(st.footer_struk || 'Terima kasih')}</div><br><div class="row"><button class="btn" id="pt">Cetak struk</button><button class="btn ghost" id="pf">Bagikan PDF</button></div><button class="btn ghost full" id="x">Tutup</button>`);
-      m.querySelector('#x').onclick = () => m.remove();
-      m.querySelector('#pf').onclick = () => c.sharePdf(r);
-      m.querySelector('#pt').onclick = async () => { if (await c.printReceiptUI(r)) return; m.classList.add('printme'); window.print(); }; };
+    <h3>Perlu restok</h3>${(low.data || []).map(r => `<div class="card"><div class="grow"><b>${esc(r.nama)}</b><div class="mut">Sisa ${r.stok} ${esc(r.satuan)} (min ${r.stok_minimum})</div></div><span class="st ${r.stok == 0 ? 'habis' : 'menipis'}">${r.stok == 0 ? 'Habis' : 'Menipis'}</span></div>`).join('') + bahanRendah.map(r => `<div class="card"><div class="grow"><b>${esc(r.nama)}</b> <span class="mut">(bahan)</span><div class="mut">Sisa ${fq(r.stok)} ${esc(r.satuan)} (min ${fq(r.stok_minimum)})</div></div><span class="st ${num(r.stok) <= 0 ? 'habis' : 'menipis'}">${num(r.stok) <= 0 ? 'Habis' : 'Menipis'}</span></div>`).join('') || '<p class="mut">Semua stok aman.</p>'}`;
   }
 
   async function history(p) {
@@ -35,14 +22,7 @@ function views(c) {
     modal(`<h3>Riwayat stok: ${esc(p.nama)}</h3>${(data || []).map(r => `<div class="kv"><span>${wib(r.created_at)}<br><span class="mut">${esc(r.catatan || r.tipe)}${r.perlu_dicek ? ' ⚠' : ''}</span></span><span style="text-align:right"><b style="color:var(--${r.jumlah >= 0 && r.tipe !== 'keluar' ? 'g' : 'r'})">${r.tipe === 'keluar' || r.jumlah < 0 ? '−' : r.jumlah > 0 ? '+' : ''}${Math.abs(r.jumlah)}</b><br><span class="mut">${r.stok_sebelum}→${r.stok_sesudah}</span></span></div>`).join('') || '<p class="mut">Belum ada riwayat.</p>'}`);
   }
 
-  async function pengaturan() {
-    const el = $('#main'); const { data } = await db.from('store_settings').select('*').maybeSingle(); const s = data || {};
-    el.innerHTML = `<h3>Pengaturan toko</h3><label>Nama toko</label><input id="n" value="${esc(s.nama_toko)}"><label>Alamat</label><input id="a" value="${esc(s.alamat)}"><label>Telepon</label><input id="t" value="${esc(s.telepon)}"><br><br><button class="btn full" id="sv">Simpan</button>`;
-    $('#sv').onclick = async () => { const nama = $('#n').value.trim(); if (!nama) return toast('Nama toko wajib diisi');
-      const { data: r, error } = await db.from('store_settings').update({ nama_toko: nama, alamat: $('#a').value.trim() || null, telepon: $('#t').value.trim() || null, updated_at: new Date().toISOString() }).eq('id', 1).select('id');
-      toast(error ? error.message : r.length ? 'Tersimpan' : 'Ditolak. Pastikan login sebagai admin.'); };
-  }
-  return { dashboard, transaksi, pengaturan, history };
+  return { dashboard, history };
 }
 
 
@@ -52,6 +32,7 @@ const rp = n => { n = Math.round(+n || 0); return (n < 0 ? '-' : '') + 'Rp' + Ma
 const BLN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const lbl = d => `${d.getDate()} ${BLN[d.getMonth()]} ${d.getFullYear()}`;
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const uuid4 = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const num = v => (typeof v === 'number' ? v : Number(v) || 0);
 
 function toast(m) { $('#toast')?.remove(); const t = Object.assign(document.createElement('div'), { id: 'toast', textContent: m }); document.body.append(t); setTimeout(() => t.remove(), 3500); }
@@ -68,10 +49,11 @@ if (!cfg.url || !cfg.anonKey) {
   throw new Error('config kosong');
 }
 const db = supabase.createClient(cfg.url, cfg.anonKey);
-// Mode full online: transaksi hanya saat ada internet (antrean offline dimatikan). Ubah di config.js: onlineOnly: false
-const ONLINE_ONLY = cfg.onlineOnly !== false;
+// Full online: transaksi hanya saat ada internet (antrean offline sudah dihapus).
 let me = null, tab = 'kasir', X = {};
 const isAdmin = () => me?.role === 'admin';
+const can = k => !!me && (me.role === 'admin' || (me.perms || []).includes(k));
+const ROLE_LBL = { admin: 'Admin', kasir: 'Kasir', gudang: 'Petugas Stok', custom: 'Custom' };
 const wibStr = t => new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 // Pengaturan toko disimpan di memori supaya halaman pembayaran/struk tidak menunggu jaringan
@@ -82,27 +64,30 @@ async function getStore(force) {
   return STORE;
 }
 async function refreshStore() { await getStore(true); const h = $('#hn'); if (h) h.textContent = STORE.nama_toko || 'KasirKu'; }
-async function sharePdf(r) {
+async function sharePdf(r) {   // Bagikan: menu Share Android
+  try { const blob = window.KasirPrint.receiptPdf(r, r.lebar || 58), name = `struk-${r.kode}.pdf`; if (window.KasirNative?.isNative) await window.KasirNative.shareBlob(name, blob); else download(name, blob); } catch (e) { toast('Gagal membagikan: ' + e.message); }
+}
+async function savePdf(r) {     // Unduh: simpan ke HP
   try { await download(`struk-${r.kode}.pdf`, window.KasirPrint.receiptPdf(r, r.lebar || 58)); } catch (e) { toast('Gagal membuat PDF: ' + e.message); }
 }
-X = views({ db, $, esc, rp, num, toast, modal, lbl, isAdmin, getStore: () => getStore(), printReceiptUI: (...a) => X.printReceiptUI(...a), sharePdf: r => sharePdf(r) });
+X = views({ db, $, esc, rp, num, toast, modal, lbl, isAdmin, can, getStore: () => getStore(), printReceiptUI: (...a) => X.printReceiptUI(...a), sharePdf: r => sharePdf(r), savePdf: r => savePdf(r) });
 
 // ---------- auth & kerangka ----------
 async function start() {
-  $('#app').innerHTML = `<div class="splash"><div style="font-size:56px">🛍️</div><h1 style="margin:0">${esc(localStorage.getItem('kasirku_toko') || 'KasirKu')}</h1><p>Aplikasi POS &amp; Kelola Stok Praktis untuk UMKM</p><small>Catat Kasir · Stok Real-time · Laporan Untung</small><small id="sp">${ONLINE_ONLY ? 'Mode Online' : 'Mode Offline Siap'}</small></div>`;
+  $('#app').innerHTML = `<div class="splash"><div style="font-size:56px">🛍️</div><h1 style="margin:0">${esc(localStorage.getItem('kasirku_toko') || 'KasirKu')}</h1><p>Aplikasi POS &amp; Kelola Stok Praktis untuk UMKM</p><small>Catat Kasir · Stok Real-time · Laporan Untung</small><small id="sp">Mode Online</small></div>`;
   await new Promise(r => setTimeout(r, 900));
   const { data } = await db.auth.getSession();
   if (!data.session) return loginView();
   const uid = data.session.user.id; let p = null;
   try {
-    let r = await db.from('profiles').select('nama,role,aktif').eq('id', uid).maybeSingle();
-    if (r.error) r = await db.from('profiles').select('nama,role').eq('id', uid).maybeSingle(); // database belum dimigrasi
+    let r = await db.from('profiles').select('nama,role,aktif,perms').eq('id', uid).maybeSingle();
+    if (r.error) r = await db.from('profiles').select('nama,role,aktif').eq('id', uid).maybeSingle(); // database belum dimigrasi tahap 2
+    if (r.error) r = await db.from('profiles').select('nama,role').eq('id', uid).maybeSingle();
     p = r.data;
   } catch {}
-  if (p) localStorage.setItem('kasirku_me', JSON.stringify(p)); else if (!ONLINE_ONLY && !navigator.onLine) p = JSON.parse(localStorage.getItem('kasirku_me') || 'null');
-  if (!p) { toast('Profil tidak ditemukan'); await db.auth.signOut(); return loginView(); }
+    if (!p) { toast('Profil tidak ditemukan'); await db.auth.signOut(); return loginView(); }
   if (p.aktif === false) { await db.auth.signOut(); loginView(); return toast('Akun belum aktif atau dinonaktifkan. Hubungi admin.'); }
-  me = { ...p, id: uid }; await getStore(); shell(); if (!ONLINE_ONLY) syncQueue();
+  me = { ...p, id: uid }; if (!Array.isArray(me.perms)) me.perms = []; await getStore(); shell();
 }
 function loginView() {
   $('#app').innerHTML = `
@@ -200,12 +185,15 @@ function loginView() {
   };
 }
 function shell() {
-  const NAMA = { hpp: 'HPP', akun: 'Akun' }, tabs = ['dashboard', 'kasir', 'barang', 'transaksi', ...(isAdmin() ? ['laporan', 'hpp', 'akun', 'pengaturan'] : []), 'profil'];
-  $('#app').innerHTML = `<header><b class="or" id="hn">${esc(STORE?.nama_toko || localStorage.getItem('kasirku_toko') || 'KasirKu')}</b><span class="mut"><b id="qb"></b> ${esc(me.nama)} (${me.role}) <button class="btn ghost sm" id="out">Keluar</button></span></header>
+  const NAMA = { hpp: 'HPP', akun: 'Akun', audit: 'Audit' };
+  const tabs = ['dashboard', ...(can('transaksi.buat') ? ['kasir'] : []), ...(can('barang.lihat') || can('stok.lihat') ? ['barang'] : []), ...(can('transaksi.lihat') || can('transaksi.buat') || can('transaksi.semua') ? ['transaksi'] : []),
+    ...(can('laporan.lihat') ? ['laporan'] : []), ...(can('hpp.lihat') ? ['hpp'] : []), ...(can('akun.lihat') ? ['akun'] : []), ...(can('audit.lihat') ? ['audit'] : []), ...(can('toko.lihat') ? ['pengaturan'] : []), 'profil'];
+  if (!tabs.includes(tab)) tab = tabs[0];
+  $('#app').innerHTML = `<header><b class="or" id="hn">${esc(STORE?.nama_toko || localStorage.getItem('kasirku_toko') || 'KasirKu')}</b><span class="mut">${esc(me.nama)} (${ROLE_LBL[me.role] || me.role}) <button class="btn ghost sm" id="out">Keluar</button></span></header>
   <nav>${tabs.map(t => `<button data-t="${t}" class="${t === tab ? 'on' : ''}">${NAMA[t] || t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</nav><div id="main"></div>`;
   $('#out').onclick = async () => { await db.auth.signOut(); me = null; STORE = null; tab = 'kasir'; loginView(); };
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; shell(); });
-  ({ kasir, barang, laporan, dashboard: X.dashboard, transaksi: X.transaksi, pengaturan: X.pengaturan, hpp: X.hpp, akun: X.akun, profil })[tab](); badge();
+  ({ kasir, barang, laporan: X.laporan, dashboard: X.dashboard, transaksi: X.transaksi, pengaturan: X.pengaturan, hpp: X.hpp, akun: X.akun, audit: X.audit, profil })[tab]();
 }
 
 // ---------- data barang ----------
@@ -220,13 +208,28 @@ const getCats = async () => (await db.from('categories').select('*').order('nama
 const thumb = p => p.gambar_url ? `<img src="${esc(p.gambar_url)}" alt="" onerror="this.outerHTML='<div class=ph>📦</div>'">` : '<div class="ph">📦</div>';
 
 async function scan(cb) {
+  // 1) Android: scanner ML Kit (Google) -- jauh lebih andal untuk barcode batang pada kemasan jajanan
+  const BS = window.KasirNative?.isNative ? window.KasirNative.plugin('BarcodeScanner') : null;
+  if (BS) {
+    try {
+      const sup = await BS.isSupported();
+      if (!sup || sup.supported !== false) {
+        try { const av = await BS.isGoogleBarcodeScannerModuleAvailable(); if (av && av.available === false) { toast('Menyiapkan scanner Google (sekali saja, butuh internet)…'); await BS.installGoogleBarcodeScannerModule(); } } catch {}
+        const r = await BS.scan(), b = r && r.barcodes && r.barcodes[0], v = b && (b.rawValue || b.displayValue);
+        if (v) return cb(String(v).trim());
+        return; // dibatalkan
+      }
+    } catch (e) { if (/cancel|batal|dismiss|closed/i.test(e && e.message || '')) return; toast('Scanner bawaan belum siap, memakai kamera biasa…'); }
+  }
+  // 2) Cadangan: kamera web (BarcodeDetector / html5-qrcode)
   if (!navigator.mediaDevices) return toast('Kamera tidak tersedia (butuh HTTPS/localhost). Ketik barcode manual.');
   if (!('BarcodeDetector' in window)) {
     if (!window.Html5Qrcode) return toast('Browser ini belum mendukung scan kamera. Ketik barcode manual.');
     const F = window.Html5QrcodeSupportedFormats, fm = F ? [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE] : null;
-    const mm = modal('<h3>Scan barcode</h3><p class="mut">Arahkan kamera ke barcode batang atau QR. Dekatkan sampai garisnya terlihat jelas.</p><div id="rd"></div>'), h = new Html5Qrcode('rd', fm ? { formatsToSupport: fm, useBarCodeDetectorIfSupported: true, verbose: false } : undefined);
+    const mm = modal('<h3>Scan barcode</h3><p class="mut">Arahkan kamera ke barcode batang atau QR. Dekatkan sampai garisnya terlihat jelas, jaga tetap lurus dan terang.</p><div id="rd"></div><div class="row" style="margin-top:8px"><input id="mc" inputmode="numeric" placeholder="Atau ketik kode barcode"><button class="btn" id="mu" style="flex:0 0 auto">Pakai</button></div><button class="btn ghost full" id="mx" style="margin-top:8px">Batal</button>'), h = new Html5Qrcode('rd', fm ? { formatsToSupport: fm, useBarCodeDetectorIfSupported: true, verbose: false } : undefined);
+    mm.querySelector('#mx').onclick = () => mm.remove(); mm.querySelector('#mu').onclick = () => { const v = mm.querySelector('#mc').value.trim(); if (v) { h.stop().catch(() => {}); mm.remove(); cb(v); } };
     const iv = setInterval(() => { if (!mm.isConnected) { clearInterval(iv); h.stop().catch(() => {}); } }, 500);
-    return h.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, hh) => ({ width: Math.floor(Math.min(w, 320) * 0.9), height: Math.floor(Math.min(hh, 200) * 0.6) }) }, t => { h.stop().catch(() => {}); mm.remove(); cb(t); }).catch(() => { toast('Kamera tidak bisa diakses'); mm.remove(); });
+    return h.start({ facingMode: 'environment' }, { fps: 10, videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }, qrbox: (w, hh) => ({ width: Math.floor(Math.min(w, 360) * 0.95), height: Math.floor(Math.min(hh, 220) * 0.5) }) }, t => { h.stop().catch(() => {}); mm.remove(); cb(t); }).catch(() => { toast('Kamera tidak bisa diakses'); mm.remove(); });
   }
   const m = modal('<h3>Scan barcode</h3><video id="v" playsinline style="width:100%;border-radius:12px"></video>');
   let stream, on = true;
@@ -249,18 +252,20 @@ function cashDialog(title, label, note) {
 
 // ---------- KASIR ----------
 async function kasir() {
+  if (!can('transaksi.buat')) { $('#main').innerHTML = '<p class="empty">Kamu tidak punya izin membuat transaksi.</p>'; return; }
   const el = $('#main'); let shift, prods = [], q = '', busy = false, timer, cat = null, cats = [], lastNet = false; const cart = {}, known = {};
   const total = () => Object.entries(cart).reduce((s, [id, n]) => s + known[id].harga_jual * n, 0);
   const cnt = () => Object.values(cart).reduce((a, b) => a + b, 0);
   async function load() {
     try {
       const { data, error } = await db.from('shifts').select('id,nama_shift,kas_awal').is('waktu_tutup', null).maybeSingle(); if (error) throw error;
-      shift = data; if (shift) { cats = await getCats(); prods = await getProducts(q, cat); prods.forEach(p => known[p.id] = p); if (!ONLINE_ONLY) localStorage.setItem('kasirku_cache', JSON.stringify({ shift, prods })); }
-    } catch (e) { const c = ONLINE_ONLY ? null : JSON.parse(localStorage.getItem('kasirku_cache') || 'null'); if (c) { shift = c.shift; prods = c.prods; prods.forEach(p => known[p.id] = p); toast('Mode offline: memakai data tersimpan'); } else toast(navigator.onLine ? 'Gagal memuat: ' + e.message : 'Tidak ada koneksi internet.'); }
+      shift = data; if (shift) { cats = await getCats(); prods = await getProducts(q, cat); prods.forEach(p => known[p.id] = p); }
+    } catch (e) { toast(navigator.onLine ? 'Gagal memuat: ' + e.message : 'Tidak ada koneksi internet.'); }
     draw();
   }
   function addToCart(p) {
     const c = cart[p.id] || 0;
+    if (p.is_rakitan) { cart[p.id] = c + 1; return true; } // rakitan: stok dihitung dari komponen resep, dicek server saat bayar
     if (p.stok <= 0) { toast(`${p.nama} habis.`); return false; }
     if (c >= p.stok) { toast(`Stok ${p.nama} tersisa ${p.stok}.`); return false; }
     cart[p.id] = c + 1; return true;
@@ -289,8 +294,8 @@ async function kasir() {
   function list() {
     if (!$('#list')) return;
     $('#list').innerHTML = prods.length ? prods.map(p => { const n = cart[p.id] || 0;
-      return `<div class="card">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="or">${rp(p.harga_jual)}</div><div class="mut">${p.stok <= 0 ? 'Stok habis' : `Stok ${p.stok} ${esc(p.satuan)}`}</div></div>
-      ${p.stok <= 0 ? '' : n ? `<div class="qty"><button data-a="dec" data-id="${p.id}">−</button><b>${n}</b><button data-a="inc" data-id="${p.id}">+</button></div>` : `<div class="qty"><button data-a="inc" data-id="${p.id}">+</button></div>`}</div>`; }).join('') : '<p class="empty">Tidak ada barang yang cocok.</p>';
+      return `<div class="card">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="or">${rp(p.harga_jual)}</div><div class="mut">${p.is_rakitan ? 'Dibuat saat dipesan' : p.stok <= 0 ? 'Stok habis' : `Stok ${p.stok} ${esc(p.satuan)}`}</div></div>
+      ${!p.is_rakitan && p.stok <= 0 ? '' : n ? `<div class="qty"><button data-a="dec" data-id="${p.id}">−</button><b>${n}</b><button data-a="inc" data-id="${p.id}">+</button></div>` : `<div class="qty"><button data-a="inc" data-id="${p.id}">+</button></div>`}</div>`; }).join('') : '<p class="empty">Tidak ada barang yang cocok.</p>';
     $('#cart').style.display = cnt() ? 'flex' : 'none';
     $('#cart').innerHTML = `<div><div class="mut">${Object.keys(cart).length} barang (${cnt()} item)</div><b style="font-size:18px">${rp(total())}</b></div><button class="btn" id="pay">Bayar</button>`;
     $('#pay').onclick = checkout;
@@ -307,7 +312,7 @@ async function kasir() {
   async function syncCart() {
     const ids = Object.keys(cart).map(Number); if (!ids.length) return;
     const { data } = await db.from('v_products').select('*').in('id', ids);
-    (data || []).forEach(p => { known[p.id] = p; if (p.stok <= 0 || !p.aktif) delete cart[p.id]; else if (cart[p.id] > p.stok) cart[p.id] = p.stok; });
+    (data || []).forEach(p => { known[p.id] = p; if ((!p.is_rakitan && p.stok <= 0) || !p.aktif) delete cart[p.id]; else if (!p.is_rakitan && cart[p.id] > p.stok) cart[p.id] = p.stok; });
     ids.forEach(id => { if (!(data || []).some(p => p.id === id)) delete cart[id]; });
     list();
   }
@@ -339,24 +344,30 @@ async function kasir() {
         if (qb.dataset.q === 'inc') addToCart(p); else if (qb.dataset.q === 'dec') { n <= 1 ? delete cart[id] : cart[id] = n - 1; } else delete cart[id]; return render(); }
       const cp = e.target.closest('[data-cp]'); if (cp) { const no = rekening[+cp.dataset.cp].no; (navigator.clipboard?.writeText(no) || Promise.reject()).then(() => toast('Nomor disalin: ' + no)).catch(() => toast('Nomor: ' + no)); return; }
       const c = e.target.closest('.chip'); if (!c) return; if (c.dataset.m) setMetode(c.dataset.m); else if (c.dataset.v) { b.value = c.dataset.v; upd(); } };
+    const clientId = uuid4();
     g('#bt').onclick = () => m.remove(); b.oninput = upd; render();
     go.onclick = async () => {
       if (!cnt()) return;
-      if (ONLINE_ONLY && !navigator.onLine) return toast('Tidak ada koneksi internet. Transaksi hanya bisa dicatat saat online.');
+      if (!navigator.onLine) return toast('Tidak ada koneksi internet. Transaksi hanya bisa dicatat saat online.');
       go.disabled = true; const tot = t(), bayar = metode === 'tunai' ? parseInt(b.value) : null;
       const snap = Object.entries(cart).map(([k, n]) => ({ nama_produk: known[k].nama, jumlah: n, harga_satuan: known[k].harga_jual, subtotal: known[k].harga_jual * n }));
       const items = Object.entries(cart).map(([k, n]) => ({ product_id: +k, jumlah: n }));
-      const id = navigator.onLine ? await rpc('create_sale', { p_items: items, p_bayar: bayar, p_metode: metode }) : null;
-      if (id === null) {
-        if (ONLINE_ONLY) { await syncCart(); if (m.isConnected) render(); return; } // tetap di halaman pembayaran supaya bisa diperbaiki
-        m.remove(); if (navigator.onLine && !lastNet) return refresh();
-        enqueue({ p_client_id: crypto.randomUUID(), p_items: items.map(i => ({ ...i, harga_satuan: known[i.product_id].harga_jual })), p_metode: metode, p_bayar: bayar, p_waktu: new Date().toISOString() });
-        items.forEach(i => known[i.product_id].stok -= i.jumlah); Object.keys(cart).forEach(k => delete cart[k]); toast('Offline: transaksi disimpan, dikirim otomatis saat online'); return list(); }
+      // clientId dibuat sekali per jendela pembayaran: kalau koneksi putus lalu Bayar ditekan lagi, server mengembalikan transaksi yang sama (tidak ganda)
+      const id = await rpc('create_sale', { p_items: items, p_bayar: bayar, p_metode: metode, p_client_id: clientId });
+      if (id === null) { await syncCart(); if (m.isConnected) render(); return; } // tetap di halaman pembayaran supaya bisa diperbaiki / dicoba lagi
       Object.keys(cart).forEach(k => delete cart[k]); m.remove();
-      const kode = 'TRK-' + String(id).padStart(5, '0'), r = { toko: st, kode, waktu: wibStr(Date.now()), metode, items: snap, total: tot, bayar: metode === 'tunai' ? bayar : tot, kembalian: metode === 'tunai' ? bayar - tot : 0, lebar: st.lebar_kertas, rp };
-      const done = modal(`<h3>Transaksi berhasil</h3><div class="kv"><span>Kode</span><span>${kode}</span></div><div class="kv"><span>Total</span><span>${rp(tot)}</span></div><div class="kv"><span>Metode</span><span>${metode.toUpperCase()}</span></div>${metode === 'tunai' ? `<div class="kv"><b>Kembalian</b><b>${rp(bayar - tot)}</b></div>` : ''}<br><div class="row"><button class="btn" id="pt">Cetak struk</button><button class="btn ghost" id="pf">Bagikan PDF</button></div><button class="btn ghost full" id="ok">Selesai</button>`);
-      done.querySelector('#ok').onclick = () => done.remove(); done.querySelector('#pf').onclick = () => sharePdf(r);
-      done.querySelector('#pt').onclick = async () => { if (await X.printReceiptUI(r)) return; done.classList.add('printme'); window.print(); };
+      // struk memakai data yang benar-benar tersimpan di server (harga bisa berubah sejak barang masuk keranjang)
+      let rItems = snap, rTot = tot, rBayar = metode === 'tunai' ? bayar : tot, rKemb = metode === 'tunai' ? bayar - tot : 0, rWaktu = wibStr(Date.now());
+      try {
+        const [a1, a2] = await Promise.all([db.from('transaction_items').select('nama_produk,jumlah,harga_satuan,subtotal').eq('transaction_id', id), db.from('v_transactions').select('total,bayar,kembalian,created_at').eq('id', id).maybeSingle()]);
+        if (a1.data?.length) rItems = a1.data; if (a2.data) { rTot = num(a2.data.total); rBayar = num(a2.data.bayar); rKemb = num(a2.data.kembalian); rWaktu = wibStr(a2.data.created_at); }
+      } catch {}
+      const kode = 'TRK-' + String(id).padStart(5, '0'), r = { toko: st, kode, waktu: rWaktu, metode, items: rItems, total: rTot, bayar: rBayar, kembalian: rKemb, lebar: st.lebar_kertas, rp };
+      const done = modal(`<div style="text-align:center"><div style="font-size:40px">✅</div><h3 style="margin:4px 0">Transaksi Berhasil!</h3><div class="mut">Total Pembayaran</div><div class="or" style="font-size:28px;font-weight:700">${rp(rTot)}</div><div class="mut">Metode: <b>${metode === 'tunai' ? 'Tunai' : metode.toUpperCase()}</b> · ${kode}</div>${metode === 'tunai' ? `<div style="margin-top:4px">Kembalian <b>${rp(rKemb)}</b></div>` : ''}</div><br><button class="btn full" id="pt">🖨 Cetak Struk Bluetooth</button><div class="row" style="margin-top:8px"><button class="btn ghost" id="pd">⬇ Unduh PDF</button><button class="btn ghost" id="pf">↗ Bagikan</button></div><button class="btn ghost full" id="ok" style="margin-top:8px">Selesai</button>`);
+      done.querySelector('#ok').onclick = () => done.remove();
+      done.querySelector('#pd').onclick = () => savePdf(r); done.querySelector('#pf').onclick = () => sharePdf(r);
+      let printing = false; // cegah dobel cetak; transaksi sudah tersimpan, gagal cetak tidak membuat transaksi baru
+      done.querySelector('#pt').onclick = async e => { if (printing) return; printing = true; e.target.disabled = true; try { if (await X.printReceiptUI(r)) return; done.classList.add('printme'); window.print(); } finally { printing = false; e.target.disabled = false; } };
       refresh();
     };
   }
@@ -367,64 +378,76 @@ async function kasir() {
 async function barang() {
   const el = $('#main'); let cats = await getCats(), q = '', cat = null, aktif = true, timer;
   el.innerHTML = `<div class="row"><input id="q" placeholder="Cari nama, SKU, atau barcode"><button class="btn sq" id="sc">▦</button></div>
-  ${isAdmin() ? '<div class="row"><button class="btn" id="add">+ Tambah barang baru</button><button class="btn ghost" id="kat">Kelola kategori</button></div>' : ''}
+  ${can('barang.tambah') || can('barang.edit') ? `<div class="row">${can('barang.tambah') ? '<button class="btn" id="add">+ Tambah barang baru</button>' : ''}<button class="btn ghost" id="kat">Kelola kategori</button></div>` : ''}
   <div id="sm"></div><div id="chips"></div><div class="mut" id="cnt" style="margin:4px 0"></div><div id="list"></div>`;
   $('#q').oninput = e => { q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 400); };
   $('#sc').onclick = () => scan(c => { q = c; $('#q').value = c; load(); });
-  if (isAdmin()) { $('#add').onclick = () => form(); $('#kat').onclick = manageCats; }
+  if ($('#add')) $('#add').onclick = () => form(); if ($('#kat')) $('#kat').onclick = manageCats;
   $('#chips').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; if ('a' in c.dataset) aktif = c.dataset.a === '1'; else cat = c.dataset.c ? +c.dataset.c : null; load(); };
   $('#list').onclick = async e => {
     const b = e.target.closest('[data-act]'); if (!b) return; const p = items.find(x => x.id == b.dataset.id);
     if (b.dataset.act === 'edit') form(p);
+    if (b.dataset.act === 'harga') hargaOnly(p);
     if (b.dataset.act === 'hist') X.history(p);
     if (b.dataset.act === 'label') X.labelModal(p, load);
     if (b.dataset.act === 'tog') { if (!confirm(p.aktif ? `Nonaktifkan ${p.nama}? Barang tidak muncul di Kasir.` : `Aktifkan ${p.nama}?`)) return;
-      const { data, error } = await db.from('products').update({ aktif: !p.aktif }).eq('id', p.id).select('id'); if (error) toast(friendly(error)); else if (!data.length) toast('Ditolak. Pastikan login sebagai admin.'); load(); }
+      const { data, error } = await db.from('products').update({ aktif: !p.aktif }).eq('id', p.id).select('id'); if (error) toast(friendly(error)); else if (!data.length) toast('Ditolak. Kamu tidak punya izin untuk ini.'); load(); }
     if (b.dataset.act === 'stock') stock(p);
   };
   let items = [];
   async function load() {
     $('#chips').innerHTML = [`<span class="chip ${cat ? '' : 'on'}" data-c="">Semua</span>`, ...cats.map(c => `<span class="chip ${cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.nama)}</span>`),
-      ...(isAdmin() ? [`<br><span class="chip ${aktif ? 'on' : ''}" data-a="1">Aktif</span><span class="chip ${aktif ? '' : 'on'}" data-a="0">Nonaktif</span>`] : [])].join('');
+      ...(can('barang.edit') || can('barang.hapus') ? [`<br><span class="chip ${aktif ? 'on' : ''}" data-a="1">Aktif</span><span class="chip ${aktif ? '' : 'on'}" data-a="0">Nonaktif</span>`] : [])].join('');
     try { items = await getProducts(q, cat, aktif); } catch (e) { return toast('Gagal memuat barang: ' + e.message); }
     const { data: sm } = await db.from('v_stock_summary').select('*').maybeSingle(); const S = sm || {};
     $('#sm').innerHTML = `<div class="mut">Kondisi stok gudang (${num(S.total_item)} item)</div><div class="grid" style="margin:4px 0 8px">${box('Stok aman', num(S.stok_aman))}${box('Hampir habis', num(S.hampir_habis))}${box('Habis', num(S.stok_habis))}</div>`; $('#cnt').textContent = items.length + ' barang';
-    $('#list').innerHTML = items.length ? items.map(p => `<div class="card" style="display:block"><div style="display:flex;gap:10px">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="mut">SKU ${esc(p.sku || '-')} | Sisa ${p.stok} ${esc(p.satuan)}</div><div class="mut">${esc(p.kategori || '')}</div></div><span class="st ${p.aktif ? p.status_stok : ''}" style="height:fit-content">${p.aktif ? { aman: 'Stok Aman', menipis: 'Hampir Habis', habis: 'Stok Habis!' }[p.status_stok] : 'Nonaktif'}</span></div>
-      <div class="grid" style="margin:8px 0"><div class="box"><span class="mut">Modal</span><b>${rp(p.harga_beli)}</b></div><div class="box"><span class="mut">Jual</span><b class="or">${rp(p.harga_jual)}</b></div><div class="box"><span class="mut">Margin</span><b style="color:var(--${p.margin >= 0 ? 'g' : 'r'})">${rp(p.margin)}</b></div></div>
-      ${isAdmin() ? `<button class="btn ghost sm" data-act="stock" data-id="${p.id}">+ Stok / Sesuaikan</button> <button class="btn ghost sm" data-act="hist" data-id="${p.id}">Riwayat</button> <button class="btn ghost sm" data-act="label" data-id="${p.id}">Label</button> <button class="btn ghost sm" data-act="edit" data-id="${p.id}">Edit</button> <button class="btn ghost sm" data-act="tog" data-id="${p.id}">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}</div>`).join('') : '<p class="empty">Tidak ada barang.</p>';
+    $('#list').innerHTML = items.length ? items.map(p => `<div class="card" style="display:block"><div style="display:flex;gap:10px">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="mut">SKU ${esc(p.sku || '-')} | ${p.is_rakitan ? 'Rakitan: stok dari komponen resep' : `Sisa ${p.stok} ${esc(p.satuan)}`}</div><div class="mut">${esc(p.kategori || '')}</div></div><span class="st ${p.aktif ? p.status_stok : ''}" style="height:fit-content">${p.aktif ? { aman: 'Stok Aman', menipis: 'Hampir Habis', habis: 'Stok Habis!', rakitan: 'Rakitan' }[p.status_stok] : 'Nonaktif'}</span></div>
+      <div class="grid" style="margin:8px 0">${can('modal.lihat') ? `<div class="box"><span class="mut">Modal</span><b>${rp(p.harga_beli)}</b></div>` : ''}<div class="box"><span class="mut">Jual</span><b class="or">${rp(p.harga_jual)}</b></div>${can('modal.lihat') ? `<div class="box"><span class="mut">Margin</span><b style="color:var(--${p.margin >= 0 ? 'g' : 'r'})">${rp(p.margin)}</b></div>` : ''}</div>
+      ${[!p.is_rakitan && (can('stok.tambah') || can('stok.koreksi')) ? `<button class="btn ghost sm" data-act="stock" data-id="${p.id}">+ Stok / Sesuaikan</button>` : '',
+        can('stok.lihat') ? `<button class="btn ghost sm" data-act="hist" data-id="${p.id}">Riwayat</button>` : '',
+        can('barang.edit') ? `<button class="btn ghost sm" data-act="label" data-id="${p.id}">Label</button>` : '',
+        can('barang.edit') ? `<button class="btn ghost sm" data-act="edit" data-id="${p.id}">Edit</button>` : (can('harga.ubah_jual') ? `<button class="btn ghost sm" data-act="harga" data-id="${p.id}">Ubah harga</button>` : ''),
+        (p.aktif ? can('barang.hapus') : can('barang.edit')) ? `<button class="btn ghost sm" data-act="tog" data-id="${p.id}">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''].filter(Boolean).join(' ')}</div>`).join('') : '<p class="empty">Tidak ada barang.</p>';
   }
   async function stock(p) {
-    const m = modal(`<h3>${esc(p.nama)}</h3><p class="mut">Stok sekarang: ${p.stok} ${esc(p.satuan)}</p><label>Tambah stok (barang masuk)</label><input id="in" type="number" min="1"><label>Atau sesuaikan stok menjadi (hasil stok opname)</label><input id="adj" type="number" min="0"><label>Catatan (opsional)</label><input id="n"><br><button class="btn full" id="ok">Simpan</button>`);
-    m.querySelector('#ok').onclick = async () => { const i = parseInt(m.querySelector('#in').value), a = parseInt(m.querySelector('#adj').value), n = m.querySelector('#n').value.trim() || null;
+    const m = modal(`<h3>${esc(p.nama)}</h3><p class="mut">Stok sekarang: ${p.stok} ${esc(p.satuan)}</p>${can('stok.tambah') ? '<label>Tambah stok (barang masuk)</label><input id="in" type="number" min="1">' : ''}${can('stok.koreksi') ? `<label>${can('stok.tambah') ? 'Atau sesuaikan' : 'Sesuaikan'} stok menjadi (hasil stok opname)</label><input id="adj" type="number" min="0">` : ''}<label>Catatan (opsional)</label><input id="n"><br><button class="btn full" id="ok">Simpan</button>`);
+    m.querySelector('#ok').onclick = async () => { const i = parseInt(m.querySelector('#in')?.value), a = parseInt(m.querySelector('#adj')?.value), n = m.querySelector('#n').value.trim() || null;
       if (!(i > 0) && isNaN(a)) return toast('Isi salah satu kolom');
       const { error } = i > 0 ? await db.rpc('restock_product', { p_product_id: p.id, p_jumlah: i, p_catatan: n }) : await db.rpc('adjust_stock', { p_product_id: p.id, p_stok_baru: a, p_catatan: n });
       if (error) return toast(error.message); m.remove(); load(); };
+  }
+  function hargaOnly(p) {
+    const m = modal(`<h3>Ubah harga jual</h3><b>${esc(p.nama)}</b><label>Harga jual (Rp)</label><input id="hj" type="number" min="1" value="${Math.round(p.harga_jual)}"><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
+    m.querySelector('#x').onclick = () => m.remove();
+    m.querySelector('#ok').onclick = async () => { const v = parseInt(m.querySelector('#hj').value); if (!(v > 0)) return toast('Harga jual harus lebih dari 0');
+      const { data, error } = await db.from('products').update({ harga_jual: v }).eq('id', p.id).select('id'); if (error) return toast(friendly(error)); if (!data.length) return toast('Ditolak. Kamu tidak punya izin untuk ini.'); m.remove(); toast('Harga jual diperbarui'); load(); };
   }
   function form(p) {
     const SAT = ['Pcs', 'Pack', 'Dus', 'Sak', 'Kg', 'Liter', 'Botol', 'Bungkus', 'Tray'], sat = p?.satuan || 'Pcs';
     const m = modal(`<h3>${p ? 'Edit barang' : 'Tambah barang baru'}</h3>
     <label>Foto barang</label><input id="img" type="file" accept="image/*">
     <label>Nama barang</label><input id="nama" value="${esc(p?.nama)}"><label>SKU (opsional)</label><input id="sku" value="${esc(p?.sku)}">
-    <label>Barcode (opsional)</label><div class="row"><input id="bc" value="${esc(p?.barcode)}" inputmode="numeric"><button class="btn sq" id="sb" aria-label="Scan barcode">▦</button><button class="btn sq" id="gb" title="Buat barcode otomatis" aria-label="Buat barcode otomatis">🎲</button></div><div style="text-align:center"><canvas id="bcv" style="max-width:100%;display:none"></canvas></div>
+    <label>Barcode (opsional)</label><div class="row"><input id="bc" value="${esc(p?.barcode)}" inputmode="numeric"><button class="btn sq" id="sb" aria-label="Scan barcode">▦</button></div><div style="text-align:center"><canvas id="bcv" style="max-width:100%;display:none"></canvas></div>
     <label>Kategori</label><select id="cat"><option value="">Tanpa kategori</option>${cats.map(c => `<option value="${c.id}" ${p?.category_id === c.id ? 'selected' : ''}>${esc(c.nama)}</option>`).join('')}</select>
     <label>Satuan</label><select id="sat">${[...new Set([...SAT, sat])].map(s => `<option ${s === sat ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-    <div class="row"><div><label>Harga modal (Rp)</label><input id="beli" type="number" min="0" value="${p ? Math.round(p.harga_beli) : ''}"></div><div><label>Harga jual (Rp)</label><input id="jual" type="number" min="1" value="${p ? Math.round(p.harga_jual) : ''}"></div></div>
+    <div class="row">${can('modal.lihat') ? `<div><label>Harga modal (Rp)</label><input id="beli" type="number" min="0" value="${p ? Math.round(p.harga_beli) : ''}"></div>` : '<input id="beli" type="hidden" value="0">'}<div><label>Harga jual (Rp)</label><input id="jual" type="number" min="1" value="${p ? Math.round(p.harga_jual) : ''}"></div></div>
     <div id="mg" class="mut"></div><label>Batas stok minimum</label><input id="min" type="number" min="0" value="${p?.stok_minimum ?? 5}">
     <p class="mut" style="background:var(--os);padding:10px;border-radius:12px">Stok tidak diisi di sini. Gunakan tombol "+ Stok" agar tercatat di riwayat stok.</p><button class="btn full" id="ok">${p ? 'Simpan perubahan' : 'Simpan barang'}</button>`);
-    const g = s => m.querySelector(s), mg = () => { const b = +g('#beli').value, j = +g('#jual').value; g('#mg').innerHTML = g('#beli').value && g('#jual').value ? (j >= b ? `<b style="color:var(--g)">Margin ${rp(j - b)}</b>` : `<b style="color:var(--r)">Rugi ${rp(b - j)} per unit</b>`) : ''; };
+    const g = s => m.querySelector(s), mg = () => { if (!can('modal.lihat')) return; const b = +g('#beli').value, j = +g('#jual').value; g('#mg').innerHTML = g('#beli').value && g('#jual').value ? (j >= b ? `<b style="color:var(--g)">Margin ${rp(j - b)}</b>` : `<b style="color:var(--r)">Rugi ${rp(b - j)} per unit</b>`) : ''; };
     g('#beli').oninput = g('#jual').oninput = mg; mg(); const pv = () => { const v = g('#bc').value.trim(), cv = g('#bcv'); if (!v || !window.KasirBarcode) { cv.style.display = 'none'; return; } try { KasirBarcode.draw(cv, v, { height: 50, fontSize: 12 }); cv.style.display = ''; } catch { cv.style.display = 'none'; } };
-    g('#bc').oninput = pv; g('#gb').onclick = () => { g('#bc').value = KasirBarcode.genEan13(); pv(); }; g('#sb').onclick = () => scan(c => { g('#bc').value = c; pv(); }); pv();
+    g('#bc').oninput = pv; g('#sb').onclick = () => scan(c => { g('#bc').value = c; pv(); }); pv();
     g('#ok').onclick = async () => {
       const nama = g('#nama').value.trim(), beli = parseInt(g('#beli').value), jual = parseInt(g('#jual').value);
-      if (!nama) return toast('Nama barang wajib diisi'); if (isNaN(beli) || !(jual > 0)) return toast('Harga modal & jual wajib diisi (jual > 0)');
+      if (!nama) return toast('Nama barang wajib diisi'); if (isNaN(beli) || !(jual > 0)) return toast(can('modal.lihat') ? 'Harga modal & jual wajib diisi (jual > 0)' : 'Harga jual wajib diisi (> 0)');
       g('#ok').disabled = true;
       try {
         let url = p?.gambar_url || null; let f = g('#img').files[0]; if (f) f = await shrink(f);
         if (f) { const ext = (f.name.split('.').pop() || 'jpg').toLowerCase(), path = `products/${Date.now()}.${ext}`;
           const { error } = await db.storage.from('product-images').upload(path, f, { contentType: f.type, upsert: true }); if (error) throw error; url = db.storage.from('product-images').getPublicUrl(path).data.publicUrl; }
-        const row = { nama, sku: g('#sku').value.trim() || null, barcode: g('#bc').value.trim() || null, category_id: g('#cat').value ? +g('#cat').value : null, satuan: g('#sat').value, gambar_url: url, harga_beli: beli, harga_jual: jual, stok_minimum: parseInt(g('#min').value) || 0 };
+        const row = { nama, sku: g('#sku').value.trim() || null, barcode: g('#bc').value.trim() || null, category_id: g('#cat').value ? +g('#cat').value : null, satuan: g('#sat').value, gambar_url: url, harga_jual: jual, stok_minimum: parseInt(g('#min').value) || 0 };
+        if (can('modal.lihat')) row.harga_beli = beli; else if (!p) row.harga_beli = 0;
         const { data, error } = p ? await db.from('products').update(row).eq('id', p.id).select('id') : await db.from('products').insert(row).select('id');
-        if (error) throw error; if (!data.length) throw new Error('Perubahan ditolak. Pastikan login sebagai admin.');
+        if (error) throw error; if (!data.length) throw new Error('Perubahan ditolak. Kamu mungkin tidak punya izin untuk ini.');
         m.remove(); load();
       } catch (e) { toast(friendly(e)); g('#ok').disabled = false; }
     };
@@ -439,78 +462,36 @@ async function barang() {
 }
 
 const box = (x, y, cl = '') => `<div class="box"><span class="mut">${x}</span><b class="${cl}">${y}</b></div>`;
-// ---------- OFFLINE (antrean transaksi -> sync_sale) ----------
-const QK = 'kasirku_q', getQ = () => JSON.parse(localStorage.getItem(QK) || '[]');
-const setQ = v => { localStorage.setItem(QK, JSON.stringify(v)); badge(); };
-const enqueue = t => setQ([...getQ(), t]);
-function badge() { const b = $('#qb'); if (b) b.textContent = !ONLINE_ONLY && getQ().length ? `⏳ ${getQ().length} menunggu sinkron` : ''; }
-let syncing = false;
-async function syncQueue() {
-  if (ONLINE_ONLY || syncing || !navigator.onLine || !me) return; syncing = true; let n = 0;
-  for (const t of getQ()) {
-    const { error } = await db.rpc('sync_sale', t);
-    if (error) { if (/fetch|network/i.test(error.message)) break; toast('Transaksi offline ditolak: ' + error.message); setQ(getQ().slice(1)); continue; }
-    n++; setQ(getQ().slice(1));
-  }
-  syncing = false; if (n) { toast(`${n} transaksi offline tersinkron`); if (tab === 'dashboard') X.dashboard(); }
-}
-window.addEventListener('online', syncQueue);
-
 async function shrink(f) { // diperkecil lebar maks 800, JPEG kualitas 75 (sama seperti Flutter)
   try { const bm = await createImageBitmap(f), w = Math.min(800, bm.width), c = document.createElement('canvas'); c.width = w; c.height = Math.round(bm.height * w / bm.width);
     c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .75));
     return new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }); } catch { return f; }
 }
-const download = (name, blob) => { if (window.KasirNative?.isNative) return window.KasirNative.shareBlob(name, blob).catch(e => toast('Gagal menyimpan: ' + e.message)); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const download = async (name, blob) => {   // Android: simpan ke Download/KasirKu lalu tampilkan lokasinya; web: unduh biasa
+  if (window.KasirNative?.isNative) {
+    try {
+      const info = await window.KasirNative.saveBlob(name, blob); toast('Tersimpan: ' + info.lokasi);
+      const m = modal(`<div style="text-align:center"><div style="font-size:36px">📁</div><h3 style="margin:4px 0">File tersimpan</h3><div class="mut">Lokasi:</div><b style="word-break:break-all">${esc(info.lokasi)}</b></div><br><div class="row"><button class="btn" id="op">Buka file</button><button class="btn ghost" id="sh">Bagikan</button></div><button class="btn ghost full" id="x" style="margin-top:8px">Tutup</button>`);
+      m.querySelector('#x').onclick = () => m.remove(); m.querySelector('#sh').onclick = () => window.KasirNative.shareBlob(name, blob).catch(e => toast('Gagal membagikan: ' + e.message));
+      m.querySelector('#op').onclick = () => window.KasirNative.openSaved(info).catch(e => toast(e.message || 'Tidak bisa membuka file'));
+    } catch (e) { if (!/dibatalkan/i.test(e.message || '')) toast('Gagal menyimpan: ' + (e.message || e)); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 
 // ---------- PROFIL ----------
 async function profil() {
   const s = await getStore();
-  $('#main').innerHTML = `<div class="card"><div class="ph">👤</div><div class="grow"><b>${esc(me.nama)}</b><div class="mut">Peran: ${me.role}</div></div></div>
+  $('#main').innerHTML = `<div class="card"><div class="ph">👤</div><div class="grow"><b>${esc(me.nama)}</b><div class="mut">Peran: ${ROLE_LBL[me.role] || me.role}</div></div></div>
   <div class="card" style="display:block"><b>${esc(s.nama_toko || 'KasirKu')}</b><div class="mut">${esc(s.alamat || '-')} · ${esc(s.telepon || '-')}</div></div>
   <div class="card" style="display:block" id="pc"></div>
-  ${ONLINE_ONLY ? '' : `<div class="card"><div class="grow">Transaksi offline menunggu: <b>${getQ().length}</b></div><button class="btn ghost sm" id="sy">Sinkronkan</button></div>`}<br><button class="btn full" id="lo">Keluar</button>`;
-  X.printerCard($('#pc')); const sy = $('#sy'); if (sy) sy.onclick = async () => { await syncQueue(); profil(); }; $('#lo').onclick = () => $('#out').click();
+  <br><button class="btn full" id="lo">Keluar</button>`;
+  X.printerCard($('#pc')); $('#lo').onclick = () => $('#out').click();
 }
 
 // ---------- LAPORAN ----------
-async function laporan() {
-  const el = $('#main'); let per = 'bulanan', L = null; const td = iso(new Date()); let kd = td.slice(0, 8) + '01', ks = td;
-  const range = () => { const n = new Date(), t = new Date(n.getFullYear(), n.getMonth(), n.getDate());
-    return per === 'kustom' ? [new Date(kd + 'T00:00:00'), new Date(ks + 'T00:00:00')] : per === 'harian' ? [t, t] : per === 'mingguan' ? [new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7)), t] : [new Date(t.getFullYear(), t.getMonth(), 1), t]; };
-  el.innerHTML = '<div class="noprint"><b>Pilih periode laporan</b><div style="margin:10px 0" id="ch"></div><div class="row" id="kr"><input type="date" id="kd"><input type="date" id="ks"></div><div class="row"><button class="btn" id="pdf">Unduh PDF</button><button class="btn ghost" id="csv">Unduh CSV (Excel)</button><button class="btn ghost" id="pr">Cetak</button></div></div><div id="rep"></div>';
-  $('#kd').onchange = e => { kd = e.target.value; load(); }; $('#ks').onchange = e => { ks = e.target.value; load(); };
-  $('#ch').onclick = e => { const c = e.target.closest('.chip'); if (c) { per = c.dataset.p; load(); } };
-  const fname = ext => `laporan-kasirku-${per}-${iso(range()[0])}.${ext}`;
-  $('#pr').onclick = () => { if (window.KasirNative?.isNative) return $('#pdf').click(); document.title = fname('').slice(0, -1); window.print(); };
-  $('#csv').onclick = () => { if (!L) return; const S = L.S, rows = [['Laporan Penjualan ' + per], [L.periode], [], ['Total Omzet', num(S.total_omzet)], ['Laba Bersih', num(S.laba_bersih)], ['Margin %', num(S.margin_persen)], ['Jumlah Transaksi', num(S.jumlah_transaksi)], ['Produk Terjual', num(S.produk_terjual)], ['Rata-rata/Transaksi', num(S.rata_rata_transaksi)], [], ['Tanggal', 'Transaksi', 'Penjualan'], ...L.days.map(x => [x.tanggal, num(x.jumlah_transaksi), num(x.total_penjualan)]), [], ['Produk', 'Kategori', 'Terjual', 'Penjualan'], ...L.top.map(x => [x.nama_produk, x.nama_kategori, num(x.total_terjual), num(x.total_penjualan)]), [], ['Kategori', 'Omzet', 'Kontribusi %'], ...L.cats.map(x => [x.kategori, num(x.total_omzet), num(x.persen)])];
-    download(fname('csv'), new Blob(['\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' })); };
-  $('#pdf').onclick = () => { if (!L) return; if (!window.jspdf) return toast('Library PDF belum termuat. Pakai tombol Cetak.'); const S = L.S, d = new window.jspdf.jsPDF(), at = () => (d.lastAutoTable ? d.lastAutoTable.finalY + 8 : 34), hs = { fillColor: [255, 138, 0] };
-    d.setFontSize(16); d.text(L.toko, 14, 16); d.setFontSize(11); d.text('Laporan Penjualan ' + per[0].toUpperCase() + per.slice(1), 14, 23); d.setFontSize(9); d.text(L.periode, 14, 29);
-    d.autoTable({ startY: at(), head: [['Ringkasan', '']], body: [['Total Omzet', rp(S.total_omzet)], ['Laba Bersih', rp(S.laba_bersih)], ['Margin', num(S.margin_persen) + '%'], ['Jumlah Transaksi', num(S.jumlah_transaksi)], ['Produk Terjual', num(S.produk_terjual) + ' pcs'], ['Rata-rata/Transaksi', rp(S.rata_rata_transaksi)]], headStyles: hs });
-    d.autoTable({ startY: at(), head: [['Tanggal', 'Transaksi', 'Penjualan']], body: L.days.map(x => [lbl(new Date(x.tanggal + 'T00:00:00')), num(x.jumlah_transaksi), rp(x.total_penjualan)]), headStyles: hs });
-    d.autoTable({ startY: at(), head: [['Produk', 'Kategori', 'Terjual', 'Penjualan']], body: L.top.map(x => [x.nama_produk, x.nama_kategori, num(x.total_terjual), rp(x.total_penjualan)]), headStyles: hs });
-    d.autoTable({ startY: at(), head: [['Kategori', 'Omzet', 'Kontribusi']], body: L.cats.map(x => [x.kategori, rp(x.total_omzet), num(x.persen) + '%']), headStyles: hs });
-    download(fname('pdf'), d.output('blob')); };
-  async function load() {
-    $('#ch').innerHTML = ['harian', 'mingguan', 'bulanan', 'kustom'].map(p => `<span class="chip ${p === per ? 'on' : ''}" data-p="${p}">${p[0].toUpperCase() + p.slice(1)}</span>`).join('');
-    $('#kr').style.display = per === 'kustom' ? '' : 'none'; $('#kd').value = kd; $('#ks').value = ks;
-    const [d, s] = range(); if (!(+d <= +s)) return toast('Tanggal awal harus sebelum tanggal akhir'); const r = { p_dari: iso(d), p_sampai: iso(s) };
-    const res = await Promise.all([db.rpc('report_summary', r), db.rpc('report_daily', r), db.rpc('report_top_products', { ...r, p_limit: 5 }), db.rpc('report_top_categories', r), db.from('store_settings').select('nama_toko').maybeSingle()]);
-    const bad = res.slice(0, 4).find(x => x.error); if (bad) return toast(bad.error.message);
-    const S = res[0].data?.[0] || {}, days = res[1].data, toko = res[4].data?.nama_toko || 'KasirKu', periode = +d === +s ? lbl(d) : `Periode: ${lbl(d)} - ${lbl(s)}`;
-    L = { S, days, top: res[2].data, cats: res[3].data, toko, periode };
-    const mx = Math.max(1, ...days.map(x => num(x.total_penjualan))), tb = (h, rows) => `<table><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${h.length}">Tidak ada data.</td></tr>`}</table>`;
-    $('#rep').innerHTML = `<h2 class="or" style="margin-bottom:0">${esc(toko)}</h2><b>Laporan Penjualan ${per[0].toUpperCase() + per.slice(1)}</b><div class="mut">${periode}</div><hr>
-    <h3 class="or">Ringkasan</h3><div class="grid">${[['Total Omzet', rp(S.total_omzet)], ['Laba Bersih', rp(S.laba_bersih)], ['Margin', num(S.margin_persen) + '%'], ['Jumlah Transaksi', num(S.jumlah_transaksi) + ' trx'], ['Produk Terjual', num(S.produk_terjual) + ' pcs'], ['Rata-rata / Transaksi', rp(S.rata_rata_transaksi)]].map(([a, b]) => `<div class="box"><span class="mut">${a}</span><b>${b}</b></div>`).join('')}</div>
-    <h3 class="or">Tren Penjualan</h3><div class="bars">${days.map(x => `<i title="${lbl(new Date(x.tanggal + 'T00:00:00'))}: ${rp(x.total_penjualan)}" class="${num(x.total_penjualan) === mx && mx > 1 ? 'top' : ''}" style="height:${Math.round(num(x.total_penjualan) / mx * 100)}%"></i>`).join('')}</div><div class="bl">${days.map(x => `<span>${+x.tanggal.slice(8)}</span>`).join('')}</div>
-    <h3 class="or">Penjualan per Hari</h3>${tb(['Tanggal', 'Transaksi', 'Penjualan'], days.map(x => [lbl(new Date(x.tanggal + 'T00:00:00')), num(x.jumlah_transaksi), rp(x.total_penjualan)]))}
-    <h3 class="or">5 Produk Terlaris</h3>${tb(['Produk', 'Kategori', 'Terjual', 'Penjualan'], L.top.map(x => [x.nama_produk, x.nama_kategori, num(x.total_terjual), rp(x.total_penjualan)]))}
-    <h3 class="or">Kategori Terlaris</h3>${tb(['Kategori', 'Omzet', 'Kontribusi'], L.cats.map(x => [x.kategori, rp(x.total_omzet), num(x.persen) + '%']))}
-    <p class="mut">Dicetak otomatis oleh KasirKu pada ${lbl(new Date())}</p>`;
-  }
-  load();
-}
 
-X = { ...X, ...modules({ db, $, esc, rp, num, toast, modal, isAdmin, getMe: () => me, cfg, friendly, loadStore: getStore, refreshStore, download }) };
+const SHARED = { db, $, esc, rp, num, toast, modal, can, getMe: () => me, cfg, friendly, download };
+X = { ...X, ...modules({ ...SHARED, isAdmin, loadStore: getStore, refreshStore }), ...modules3({ ...SHARED, getStore, lbl, iso, wibStr, getCats, getProducts, sharePdf, savePdf, supabase: window.supabase, printReceiptUI: (...a) => X.printReceiptUI(...a) }) };
 start();

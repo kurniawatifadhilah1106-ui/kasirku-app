@@ -1,6 +1,6 @@
 {
   "name": "kasirku-app",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "KasirKu - aplikasi kasir (web + Android via Capacitor)",
   "scripts": {
@@ -9,6 +9,7 @@
     "sync": "cap sync android"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "^8.0.1",
     "@capacitor/android": "^8.6.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.0",

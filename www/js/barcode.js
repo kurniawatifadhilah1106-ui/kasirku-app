@@ -3,7 +3,6 @@
   const ean13Check = d12 => { let s = 0; for (let i = 0; i < 12; i++) s += +d12[i] * (i % 2 ? 3 : 1); return (10 - (s % 10)) % 10; };
   const isEan13 = v => /^\d{13}$/.test(v) && ean13Check(v.slice(0, 12)) === +v[12];
   // Prefix 20 = kode untuk pemakaian internal toko (tidak bentrok dengan kode produk pabrik).
-  const genEan13 = () => { let b = '20'; for (let i = 0; i < 10; i++) b += Math.floor(Math.random() * 10); return b + ean13Check(b); };
 
   function draw(canvas, value, o = {}) {
     if (!window.JsBarcode) throw new Error('Library barcode belum termuat');
@@ -46,5 +45,5 @@
     return d.output('blob');
   }
 
-  window.KasirBarcode = { ean13Check, isEan13, genEan13, draw, labelCanvas, labelPdf };
+  window.KasirBarcode = { ean13Check, isEan13, draw, labelCanvas, labelPdf };
 })();

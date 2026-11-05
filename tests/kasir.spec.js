@@ -102,9 +102,9 @@ test('laporan: unduh CSV dan PDF', async ({ page }) => {
   await tab(page, 'laporan');
   await expect(page.getByText('Ringkasan').first()).toBeVisible();
   const [csv] = await Promise.all([page.waitForEvent('download'), page.locator('#csv').click()]);
-  expect(csv.suggestedFilename()).toMatch(/^laporan-kasirku-bulanan-.*\.csv$/);
+  expect(csv.suggestedFilename()).toMatch(/^laporan-ringkasan-.*\.csv$/);
   const [pdf] = await Promise.all([page.waitForEvent('download'), page.locator('#pdf').click()]);
-  expect(pdf.suggestedFilename()).toMatch(/^laporan-kasirku-bulanan-.*\.pdf$/);
+  expect(pdf.suggestedFilename()).toMatch(/^laporan-ringkasan-.*\.pdf$/);
 });
 
 test('peran kasir: tidak ada menu Laporan & Pengaturan', async ({ page }) => {
@@ -118,5 +118,5 @@ test('riwayat transaksi: buka struk', async ({ page }) => {
   await masuk(page);
   await tab(page, 'transaksi');
   await page.locator('[data-t]').filter({ hasText: 'TRK-' }).first().click();
-  await expect(page.getByRole('button', { name: 'Cetak struk' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cetak Struk' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Unduh PDF' })).toBeVisible();
 });

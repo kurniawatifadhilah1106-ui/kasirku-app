@@ -104,7 +104,9 @@
 
   const printer = {
     get() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } },
-    set(p) { localStorage.setItem(KEY, JSON.stringify({ name: p.name, address: p.address })); },
+    // ukuran kertas disimpan per printer (per HP): ganti printer => ukuran ikut printer itu
+    set(p) { const o = this.get(); localStorage.setItem(KEY, JSON.stringify({ name: p.name, address: p.address, lebar: p.lebar ?? (o && o.address === p.address ? o.lebar : undefined) })); },
+    setLebar(w) { const o = this.get(); if (o) localStorage.setItem(KEY, JSON.stringify({ ...o, lebar: +w === 80 ? 80 : 58 })); },
     clear() { localStorage.removeItem(KEY); },
     async list() {
       const bp = KN()?.plugin('BtPrinter'); if (!bp) throw new Error('Plugin printer tidak tersedia');
@@ -113,13 +115,17 @@
     async openSettings() { const bp = KN()?.plugin('BtPrinter'); if (bp) await bp.openSettings(); },
     async send(bytes, address) {
       const bp = KN()?.plugin('BtPrinter'); if (!bp) throw new Error('Plugin printer tidak tersedia');
-      await bp.print({ address, data: b64(bytes) });
+      const data = b64(bytes);
+      try { await bp.print({ address, data }); }
+      catch (e) {   // sambungkan ulang sekali kalau koneksi gagal dibuat (belum ada yang tercetak, jadi tidak dobel)
+        if (e && e.code === 'CONNECT_FAILED') { await new Promise(r => setTimeout(r, 1200)); await bp.print({ address, data }); } else throw e;
+      }
     },
   };
 
   // Kirim struk ke printer yang dipilih. Melempar error code 'NO_PRINTER' kalau belum ada printer.
   async function printReceipt(r) {
-    const lebar = +r.lebar === 80 ? 80 : 58, pr = printer.get();
+    const pr = printer.get(), lebar = +(pr && pr.lebar || r.lebar) === 80 ? 80 : 58;
     if (!pr) throw Object.assign(new Error('Printer belum dipilih'), { code: 'NO_PRINTER' });
     await printer.send(escposText(lines(r, COLS[lebar]), lebar), pr.address);
   }

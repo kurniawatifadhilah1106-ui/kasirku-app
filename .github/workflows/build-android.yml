@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund   # V3: plugin scanner baru, package-lock belum diperbarui
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - name: Simpan laporan tes (kalau gagal)
@@ -76,7 +76,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - run: npm ci
+      - run: npm install --no-audit --no-fund   # V3: plugin scanner baru, package-lock belum diperbarui
 
       - name: Cek config.js
         run: |

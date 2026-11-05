@@ -32,6 +32,13 @@
     await Share.share({ title: name, url: f.uri, dialogTitle: 'Simpan atau bagikan' });
   }
 
+  // Simpan file langsung ke HP (Download/KasirKu). Mengembalikan { uri, lokasi, mime }.
+  async function saveBlob(name, blob) {
+    const FS = plugin('FileSaver'); if (!FS) throw new Error('Penyimpan file belum tersedia. Pasang ulang APK terbaru.');
+    return FS.save({ name, mime: blob.type || 'application/octet-stream', data: await toBase64(blob) });
+  }
+  async function openSaved(info) { const FS = plugin('FileSaver'); if (!FS) throw new Error('Penyimpan file belum tersedia'); return FS.open({ uri: info.uri, mime: info.mime }); }
+
   // Tombol Back Android: tutup popup -> kembali ke tab Kasir -> keluar aplikasi
   function initBack() {
     const App = plugin('App'); if (!App) return;
@@ -44,7 +51,7 @@
     });
   }
 
-  window.KasirNative = { isNative, plugin, shareBlob };
+  window.KasirNative = { isNative, plugin, shareBlob, saveBlob, openSaved };
   if (isNative) {
     document.documentElement.classList.add('native');
     initBack();

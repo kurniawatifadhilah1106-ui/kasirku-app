@@ -153,7 +153,14 @@ public class BtPrinterPlugin extends Plugin {
                     try {
                         BluetoothDevice dev = ad.getRemoteDevice(address);
                         ad.cancelDiscovery();
-                        socket = connect(dev);
+                        try {
+                            socket = connect(dev);
+                        } catch (Exception ce) {
+                            // belum ada data terkirim => aman dicoba ulang dari aplikasi
+                            call.reject("Tidak bisa terhubung ke printer: " + ce.getMessage()
+                                + ". Pastikan printer menyala, dalam jangkauan, dan sudah di-pairing.", "CONNECT_FAILED");
+                            return;
+                        }
                         OutputStream out = socket.getOutputStream();
                         int off = 0;
                         final int chunk = 512;
