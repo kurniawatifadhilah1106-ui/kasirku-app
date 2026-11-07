@@ -77,7 +77,7 @@ test.describe('QRIS dan transfer', () => {
     await page.locator('[data-m="qris"]').click();
     await expect(page.locator('#go')).toBeEnabled(); await page.locator('#go').click();
     await expect(page.getByRole('heading', { name: 'Transaksi berhasil' })).toBeVisible(); await expect(page.locator('.ov')).toContainText('QRIS');
-    const kode = (await page.locator('.ov .kv').first().innerText()).match(/TRK-\d+/)[0];
+    const kode = (await page.locator('.ov').innerText()).match(/TRK-\d+/)[0];
     await page.locator('.ov #ok').click();
     await tab(page, 'transaksi'); await expect(page.locator('#main .card', { hasText: kode })).toContainText('QRIS'); await expect(page.locator('#main .card', { hasText: kode })).toContainText('Rp10.000');
   });
@@ -118,8 +118,8 @@ test('ukuran kertas tersimpan (58 / 80 mm)', async ({ page }) => {
 test('struk web (non-Android) tetap memakai dialog cetak browser', async ({ page }) => {
   await masuk(page); await page.addInitScript(() => {}); await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
   await tab(page, 'transaksi'); await page.locator('#main .card').filter({ hasText: 'TRK-' }).first().click();
-  await page.getByRole('button', { name: 'Cetak struk' }).click(); expect(await page.evaluate(() => window.__printed)).toBe(1);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Bagikan PDF' }).click()]);
+  await page.getByRole('button', { name: 'Cetak Struk' }).click(); expect(await page.evaluate(() => window.__printed)).toBe(1);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Unduh PDF' }).click()]);
   expect(dl.suggestedFilename()).toMatch(/^struk-TRK-\d+\.pdf$/);
 });
 
@@ -199,12 +199,12 @@ test.describe('Pembatalan transaksi dan audit', () => {
   test('batalkan transaksi: alasan wajib, stok kembali, tidak dihitung di dashboard, tercatat di audit', async ({ page }) => {
     await masuk(page); await bukaToko(page); await tambah(page, 'Teh Botol', 3);
     await page.locator('#pay').click(); await page.locator('.chip', { hasText: 'Uang pas' }).click(); await page.locator('#go').click(); await page.locator('.ov #ok').click();
-    await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toContainText('Sisa 57');
+    await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1); await expect(page.locator('#list .card')).toContainText('Sisa 57');
     await tab(page, 'transaksi'); await page.locator('#main .card').filter({ hasText: 'TRK-' }).first().click();
     await page.locator('#bt').click(); await page.locator('#ok2').click(); await expect(page.locator('#toast')).toContainText('Alasan wajib');
     await page.locator('#al').fill('salah input'); await page.locator('#ok2').click(); await expect(page.locator('#toast')).toContainText('dibatalkan');
     await expect(page.locator('#main .card').filter({ hasText: 'TRK-' }).first()).toContainText('Batal');
-    await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toContainText('Sisa 60');
+    await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1); await expect(page.locator('#list .card')).toContainText('Sisa 60');
     await tab(page, 'audit'); await expect(page.locator('#main')).toContainText('Batalkan transaksi'); await expect(page.locator('#main')).toContainText('salah input');
   });
 
@@ -233,7 +233,7 @@ test.describe('Pembatalan transaksi dan audit', () => {
 test.describe('Laporan custom A4', () => {
   test('pratinjau ringkasan otomatis; pilih Transaksi, sembunyikan kolom, landscape, unduh PDF dan CSV', async ({ page }) => {
     await masuk(page); await tab(page, 'laporan');
-    await expect(page.locator('#rep')).toContainText('Total omzet'); await expect(page.locator('#rep')).toContainText('Halaman');
+    await expect(page.locator('#rep')).toContainText('Total omzet'); await expect(page.locator('#rep')).toContainText('halaman');
     await page.locator('[data-j="transaksi"]').click(); await page.locator('[data-p="mingguan"]').click();
     await page.locator('#pv').click(); await expect(page.locator('#rep')).toContainText('TRK-'); await expect(page.locator('#rep th', { hasText: 'Kasir' })).toBeVisible();
     await page.locator('input[data-c="kasir"]').uncheck(); await page.locator('#fo').selectOption('landscape'); await page.locator('#pv').click();
@@ -254,7 +254,7 @@ test.describe('Laporan custom A4', () => {
     await page.goto('/demo.html?role=custom&perms=laporan.lihat,barang.lihat,transaksi.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'laporan');
     await page.locator('[data-j="produk"]').click(); await expect(page.locator('input[data-c="laba"]')).toHaveCount(0); await expect(page.locator('input[data-c="modal"]')).toHaveCount(0);
     await expect(page.locator('#pdf')).toHaveCount(0); await expect(page.locator('#csv')).toHaveCount(0); await expect(page.locator('#main')).toContainText('hanya bisa melihat pratinjau');
-    await expect(page.locator('#rep')).toBeVisible();
+    await page.locator('#pv').click(); await expect(page.locator('#rep')).toBeVisible();
   });
 
   test('deskripsi toko tersimpan dan tampil di header laporan', async ({ page }) => {
@@ -264,7 +264,7 @@ test.describe('Laporan custom A4', () => {
 
   test('Pengaturan: akun tanpa izin edit hanya bisa melihat', async ({ page }) => {
     await page.goto('/demo.html?role=custom&perms=toko.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'pengaturan');
-    await expect(page.locator('#main')).toContainText('hanya bisa melihat pengaturan'); await expect(page.locator('#sv')).toHaveCount(0); await expect(page.locator('#n')).toBeDisabled();
+    await expect(page.locator('#main')).toContainText('hanya bisa melihat pengaturan'); await expect(page.locator('#sv')).toBeHidden(); await expect(page.locator('#n')).toBeDisabled();
   });
 });
 
@@ -367,13 +367,13 @@ test.describe('HPP', () => {
     await page.locator('[data-s="bahan"]').click(); await page.locator('#bl [data-bd]').click(); await expect(page.locator('#bl')).toContainText('Belum ada bahan');
   });
 
-  test('validasi rakitan: butuh komponen & jumlah; barang toko harus bulat; hubungkan produk lama', async ({ page }) => {
+  test('validasi rakitan: butuh komponen & jumlah; barang toko boleh pecahan (min 0,0001); hubungkan produk lama', async ({ page }) => {
     await masuk(page); await tab(page, 'hpp');
     await page.locator('[data-s="rakitan"]').click(); await page.locator('#ra').click(); await page.locator('#nm').fill('A'); await page.locator('.ov #ok').click();
     await expect(page.locator('#toast')).toContainText('minimal 1 komponen');
     await page.locator('[data-k="0"]').selectOption('p'); await page.locator('[data-i="0"]').selectOption({ label: 'Kopi Sachet (modal Rp1.200 · jual Rp2.000)' });
-    await page.locator('[data-j="0"]').fill('1.5'); await page.locator('.ov #ok').click(); await expect(page.locator('#toast')).toContainText('bilangan bulat');
-    await page.locator('[data-j="0"]').fill('1'); await page.locator('.ov #ok').click();
+    await page.locator('[data-j="0"]').fill('0.00001'); await page.locator('.ov #ok').click(); await expect(page.locator('#toast')).toContainText('minimal 0,0001');
+    await page.locator('[data-j="0"]').fill('0.75'); await page.locator('.ov #ok').click();
     await expect(page.locator('#rl')).toContainText('1 barang toko');
 
     await page.locator('#rl .card', { hasText: 'A' }).locator('[data-rh]').click();
@@ -414,7 +414,7 @@ test.describe('Barcode batang', () => {
   test('label: barang tanpa barcode diarahkan mengisi barcode; label PDF A4 diunduh', async ({ page }) => {
     await masuk(page); await tab(page, 'barang'); await page.locator('#q').fill('Telur Ayam'); await expect(page.locator('#list .card')).toHaveCount(1); // Telur tidak punya barcode
     await page.locator('[data-act="label"]').click(); await expect(page.locator('.ov')).toContainText('belum punya barcode'); await expect(page.locator('#gen')).toHaveCount(0); await page.locator('.ov #x').click();
-    await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1);
+    await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1); await expect(page.locator('#list .card')).toContainText('Teh Botol');
     await page.locator('[data-act="label"]').click(); await expect(page.locator('#cv')).toBeVisible();
     await page.locator('#qt').fill('9');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#pdf').click()]);

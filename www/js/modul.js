@@ -4,7 +4,7 @@ function modules(c) {
   const { db, $, esc, rp, num, toast, modal, isAdmin, can, getMe, cfg, friendly, loadStore, refreshStore, download } = c;
   const KP = window.KasirPrint, KN = window.KasirNative, KB = window.KasirBarcode;
   const ERRMIG = e => (e && (e.code === '42P01' || e.code === '42703' || /does not exist|schema cache|Could not find/i.test(e.message || '')))
-    ? 'Database belum dimigrasi. Jalankan docs/migrasi_v2.sql, migrasi_v3.sql, lalu migrasi_v3_tahap2.sql di Supabase (SQL Editor).' : friendly(e);
+    ? 'Database belum dimigrasi. Jalankan docs/migrasi_v2.sql, migrasi_v3.sql, migrasi_v3_tahap2.sql, lalu migrasi_v3_perbaikan.sql di Supabase (SQL Editor).' : friendly(e);
   const nowIso = () => new Date().toISOString();
 
   async function resizeImg(f, max, q) {
@@ -148,7 +148,7 @@ function modules(c) {
       db.from('hpp_bahan').select('*').order('nama'),
       db.from('hpp_rakitan').select('*').order('nama'),
       db.from('hpp_rakitan_item').select('*'),
-      db.from('v_products').select('id,nama,harga_beli,harga_jual,stok,aktif,is_rakitan').order('nama'),
+      db.from('v_products').select('id,nama,harga_beli,harga_jual,stok,aktif,is_rakitan,mode_stok').order('nama'),
       db.from('categories').select('id,nama').order('nama')]);
     const bad = [b, r, it, pr].find(x => x.error); if (bad) { el.innerHTML = `<div class="warn">${esc(ERRMIG(bad.error))}</div>`; return; }
     const D = { bahan: b.data, rakitan: r.data, items: it.data, produk: pr.data, kat: ct.data || [] };
@@ -232,10 +232,11 @@ function modules(c) {
           <div class="kv"><span>Modal asli</span><b class="or">${rpd(k.hpp)}</b></div><div class="kv"><span class="mut">Patokan harga</span><span class="mut">${rpd(k.patokan)}</span></div>
           <div class="mut">${nb} bahan takaran + ${np} barang toko · biaya lain ${rpd(x.biaya_lain)} ÷ ${num(x.hasil_porsi)} porsi</div>
           ${p ? `<div class="mut">Produk Kasir: <b>${esc(p.nama)}</b> · jual ${rpd(jual)} · laba kotor <b style="color:var(--${laba >= 0 ? 'g' : 'r'})">${rpd(laba)}</b>${beda ? ` · modal di Barang ${rpd(p.harga_beli)}` : ''}</div>
+            <div class="mut">Mode stok: <b>${p.mode_stok === 'dengan_stok_jadi' ? `Dengan stok produk jadi (stok ${num(p.stok)})` : 'Tanpa stok produk jadi'}</b></div>
             ${bawahModal ? '<div class="warn">Harga jual di bawah modal asli. Penjualan ini rugi.</div>' : bawahPatokan ? '<div class="warn">Harga jual di bawah patokan harga (barang toko dijual lebih murah dari harga rak).</div>' : ''}`
           : '<div class="mut">Belum jadi produk di Kasir</div>'}
           <div style="margin-top:6px">${[p ? (can('harga.ubah_jual') || can('barang.edit') ? `<button class="btn sm" data-rj="${x.id}">Ubah harga jual</button>` : '') : (can('hpp.edit') && can('barang.tambah') ? `<button class="btn sm" data-rn="${x.id}">Buat produk jualan</button>` : '') + (can('hpp.edit') ? ` <button class="btn ghost sm" data-rh="${x.id}">Hubungkan produk lama</button>` : ''),
-            beda && can('hpp.edit') ? `<button class="btn ghost sm" data-ra="${x.id}">Terapkan ke modal</button>` : '', can('hpp.edit') ? `<button class="btn ghost sm" data-re="${x.id}">Ubah resep</button>` : '', can('hpp.hapus') ? `<button class="btn ghost sm" data-rd="${x.id}">Hapus</button>` : ''].filter(Boolean).join(' ')}</div></div>`;
+            p && can('hpp.edit') ? `<button class="btn ghost sm" data-rm="${x.id}">Mode stok</button>` : '', beda && can('hpp.edit') ? `<button class="btn ghost sm" data-ra="${x.id}">Terapkan ke modal</button>` : '', can('hpp.edit') ? `<button class="btn ghost sm" data-re="${x.id}">Ubah resep</button>` : '', can('hpp.hapus') ? `<button class="btn ghost sm" data-rd="${x.id}">Hapus</button>` : ''].filter(Boolean).join(' ')}</div></div>`;
       }).join('') || '<p class="empty">Belum ada rakitan.</p>';
       const L = $('#rl'), rk = id => D.rakitan.find(y => y.id == id);
       L.querySelectorAll('[data-re]').forEach(x => x.onclick = () => rakitanForm(rk(x.dataset.re)));
@@ -243,6 +244,7 @@ function modules(c) {
       L.querySelectorAll('[data-rn]').forEach(x => x.onclick = () => buatProduk(rk(x.dataset.rn)));
       L.querySelectorAll('[data-rh]').forEach(x => x.onclick = () => hubungkan(rk(x.dataset.rh)));
       L.querySelectorAll('[data-rj]').forEach(x => x.onclick = () => ubahJual(rk(x.dataset.rj)));
+      L.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => ubahMode(rk(x.dataset.rm)));
       L.querySelectorAll('[data-rd]').forEach(x => x.onclick = async () => { const o = rk(x.dataset.rd); if (!confirm(`Hapus rakitan ${o.nama}? Produk di Kasir tidak ikut terhapus, tetapi kembali dijual sebagai barang biasa (stok sendiri).`)) return; const { data: d, error: e } = await db.from('hpp_rakitan').delete().eq('id', o.id).select('id'); if (e || !d.length) return toast(e ? rpcErr(e) : 'Hapus ditolak.'); hpp(); });
     }
     async function apply(id, silent) { const { data: v, error: e } = await db.rpc('terapkan_hpp', { p_rakitan_id: id }); if (e) { toast(rpcErr(e)); return false; } if (!silent) { toast(`Modal produk diperbarui: ${rpd(v)}`); hpp(); } return true; }
@@ -254,6 +256,20 @@ function modules(c) {
         if (v < k.hpp && !confirm(`Harga jual ${rpd(v)} di bawah modal ${rpd(k.hpp)}. Tetap simpan?`)) return false;
         const { data: d, error } = await db.from('products').update({ harga_jual: v }).eq('id', p.id).select('id'); if (error || !d.length) { toast(error ? rpcErr(error) : 'Ditolak. Kamu tidak punya izin mengubah pengaturan toko.'); return false; } toast('Harga jual diperbarui (sama dengan di menu Barang)'); hpp(); return true;
       }, `Modal asli ${rpd(k.hpp)} · patokan ${rpd(k.patokan)}. Mengubah harga jual tidak mengubah modal.`);
+    }
+    function ubahMode(x) {
+      const p = pm(x.product_id), cur = p.mode_stok === 'dengan_stok_jadi' ? 'dengan_stok_jadi' : 'tanpa_stok_jadi';
+      const m = modal(`<h3>Mode stok: ${esc(x.nama)}</h3>
+        <label style="display:block;margin:8px 0"><input type="radio" name="ms" value="tanpa_stok_jadi" ${cur === 'tanpa_stok_jadi' ? 'checked' : ''}> <b>Tanpa stok produk jadi</b><br><span class="mut">Bahan &amp; barang komponen dipotong saat produk dijual. Stok produk tidak dihitung.</span></label>
+        <label style="display:block;margin:8px 0"><input type="radio" name="ms" value="dengan_stok_jadi" ${cur === 'dengan_stok_jadi' ? 'checked' : ''}> <b>Dengan stok produk jadi</b><br><span class="mut">Dibuat dulu lewat menu Produksi (bahan terpotong saat produksi), lalu dijual dari stok jadi.</span></label>
+        ${cur === 'dengan_stok_jadi' && num(p.stok) !== 0 ? `<div class="warn">Stok produk jadi masih ${num(p.stok)}. Mode hanya bisa diganti ke "tanpa stok" setelah stok 0.</div>` : ''}
+        <br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      m.querySelector('#ok').onclick = async () => {
+        const v = m.querySelector('input[name=ms]:checked').value; if (v === cur) return m.remove();
+        const { error } = await db.rpc('atur_mode_rakitan', { p_rakitan_id: x.id, p_mode: v }); if (error) return toast(rpcErr(error));
+        m.remove(); toast('Mode stok diperbarui'); hpp();
+      };
     }
     function buatProduk(x) {
       const k = calc(x), m = modal(`<h3>Buat produk jualan</h3><b>${esc(x.nama)}</b><p class="mut">Produk baru muncul di menu Barang dan Kasir. Modal asli ${rpd(k.hpp)} · patokan harga ${rpd(k.patokan)}.</p>
@@ -297,8 +313,8 @@ function modules(c) {
       };
       const opt = x => x.k === 'b' ? D.bahan.map(b => `<option value="${b.id}" ${b.id == x.id ? 'selected' : ''}>${esc(b.nama)} (${rpd(b.harga_per_satuan)}/${esc(b.satuan)})</option>`).join('') : tokoList().concat(D.produk.filter(p => p.id == x.id && !tokoList().some(t => t.id === p.id))).map(p => `<option value="${p.id}" ${p.id == x.id ? 'selected' : ''}>${esc(p.nama)} (modal ${rp(p.harga_beli)} · jual ${rp(p.harga_jual)})</option>`).join('');
       const drawRows = () => {
-        g('#rw').innerHTML = rows.map((x, i) => `<div class="row" style="align-items:center"><select data-k="${i}" style="flex:0 0 104px"><option value="b" ${x.k === 'b' ? 'selected' : ''}>Bahan takaran</option><option value="p" ${x.k === 'p' ? 'selected' : ''}>Barang toko</option></select><select data-i="${i}">${opt(x)}</select><input data-j="${i}" type="number" min="0" step="${x.k === 'p' ? 1 : 'any'}" placeholder="jumlah" value="${x.j}" style="flex:0 0 80px"><button class="btn ghost sq" data-d="${i}" aria-label="Hapus komponen">✕</button></div>`).join('');
-        g('#rw').querySelectorAll('[data-k]').forEach(s => s.onchange = () => { const r = rows[+s.dataset.k]; r.k = s.value; r.id = firstOf(r.k); if (r.k === 'p') r.j = r.j === '' ? '' : Math.max(1, Math.round(num(r.j))); drawRows(); });
+        g('#rw').innerHTML = rows.map((x, i) => `<div class="row" style="align-items:center"><select data-k="${i}" style="flex:0 0 104px"><option value="b" ${x.k === 'b' ? 'selected' : ''}>Bahan takaran</option><option value="p" ${x.k === 'p' ? 'selected' : ''}>Barang toko</option></select><select data-i="${i}">${opt(x)}</select><input data-j="${i}" type="number" min="0" step="any" placeholder="jumlah" value="${x.j}" style="flex:0 0 80px"><button class="btn ghost sq" data-d="${i}" aria-label="Hapus komponen">✕</button></div>`).join('');
+        g('#rw').querySelectorAll('[data-k]').forEach(s => s.onchange = () => { const r = rows[+s.dataset.k]; r.k = s.value; r.id = firstOf(r.k); drawRows(); });
         g('#rw').querySelectorAll('[data-i]').forEach(s => s.onchange = () => { rows[+s.dataset.i].id = +s.value; sum(); });
         g('#rw').querySelectorAll('[data-j]').forEach(s => s.oninput = () => { rows[+s.dataset.j].j = s.value; sum(); });
         g('#rw').querySelectorAll('[data-d]').forEach(s => s.onclick = () => { rows.splice(+s.dataset.d, 1); drawRows(); }); sum();
@@ -309,9 +325,8 @@ function modules(c) {
       g('#ok').onclick = async () => {
         const nama = g('#nm').value.trim(), hs = +g('#hs').value, bl = +g('#bl').value || 0, valid = rows.filter(x => num(x.j) > 0 && x.id !== '');
         if (!nama) return toast('Nama rakitan wajib diisi'); if (!(hs > 0)) return toast('Hasil jadi harus lebih dari 0'); if (!valid.length) return toast('Isi minimal 1 komponen dengan jumlah > 0'); if (bl < 0) return toast('Biaya lain tidak boleh minus');
-        if (valid.some(x => x.k === 'p' && num(x.j) !== Math.round(num(x.j)))) return toast('Jumlah barang toko harus bilangan bulat (1, 2, 3, ...)');
+        if (valid.some(x => x.k === 'p' && num(x.j) < 0.0001)) return toast('Jumlah barang toko minimal 0,0001 (presisi 4 desimal)');
         const key = x => x.k + ':' + x.id; if (new Set(valid.map(key)).size !== valid.length) return toast('Ada komponen yang dipilih dua kali. Gabungkan jumlahnya.');
-        if (valid.some(x => x.k === 'p') && hs !== 1 && !confirm('Resep memakai barang toko tetapi hasil jadi bukan 1 porsi. Penjualan 1 porsi bisa ditolak jika jumlah barang toko tidak habis dibagi. Tetap simpan?')) return;
         g('#ok').disabled = true;
         const items = valid.map(x => x.k === 'b' ? { bahan_id: +x.id, jumlah: num(x.j) } : { product_id: +x.id, jumlah: num(x.j) });
         const { data: id, error } = await db.rpc('simpan_rakitan', { p_id: o?.id ?? null, p_nama: nama, p_hasil_porsi: hs, p_biaya_lain: bl, p_catatan: g('#ct').value.trim() || null, p_items: items });
@@ -337,5 +352,49 @@ function modules(c) {
     g('#pdf').onclick = async () => { const n = Math.max(1, Math.min(200, parseInt(g('#qt').value) || 1)); try { await download(`label-${(p.sku || p.id)}.pdf`, KB.labelPdf([{ p, qty: n }], rp)); } catch (e) { toast('Gagal membuat PDF: ' + e.message); } };
   }
 
-  return { pengaturan, hpp, printerCard, printerPicker, printReceiptUI, labelModal };
+  // =====================================================================
+  // PRODUKSI (rakitan dengan stok produk jadi) - tanpa angka modal kecuali izin modal.lihat
+  // =====================================================================
+  async function produksi() {
+    const el = $('#main');
+    if (!can('produksi.lihat')) { el.innerHTML = '<p class="empty">Kamu tidak punya izin membuka Produksi.</p>'; return; }
+    el.innerHTML = '<p class="empty">Memuat…</p>';
+    const [rs, rn] = await Promise.all([db.from('v_produksi_resep').select('*').order('nama'),
+      db.from('v_production_runs').select('*').order('created_at', { ascending: false }).limit(30)]);
+    const bad = [rs, rn].find(x => x.error); if (bad) { el.innerHTML = `<div class="warn">${esc(ERRMIG(bad.error))}</div>`; return; }
+    const fmt = n => (Math.round(num(n) * 10000) / 10000).toLocaleString('id-ID');
+    el.innerHTML = `<b>Produksi</b><p class="mut">Catat pembuatan produk jadi. Bahan dan barang komponen otomatis berkurang, stok produk jadi bertambah.</p>
+      <div id="pl">${rs.data.map(r => `<div class="card" style="display:block"><div class="kv"><b>${esc(r.nama)}</b><span class="mut">Stok jadi ${fmt(r.stok_jadi)} ${esc(r.satuan)}</span></div>
+        <div class="mut">Resep per ${fmt(r.hasil_porsi)} porsi: ${(r.komponen || []).map(k => `${esc(k.nama)} ${fmt(k.jumlah)} ${esc(k.satuan)}`).join(', ')}</div>
+        ${can('produksi.catat') ? `<div style="margin-top:6px"><button class="btn sm" data-pr="${r.rakitan_id}">Catat produksi</button></div>` : ''}</div>`).join('')
+        || '<p class="empty">Belum ada resep bermode "Dengan stok produk jadi". Atur dari menu HPP › Mode stok.</p>'}</div>
+      <b>Riwayat produksi</b><div id="ph">${rn.data.map(r => `<div class="card" style="display:block"><div class="kv"><b>${esc(r.nama_produk)} · ${fmt(r.jumlah)} porsi</b><span class="mut">${r.status === 'batal' ? 'Dibatalkan' : 'Selesai'}</span></div>
+        <div class="mut">${new Date(r.created_at).toLocaleString('id-ID')} · ${esc(r.user_nama || '-')}${r.hpp_satuan != null ? ` · HPP ${rp(r.hpp_satuan)}/porsi · total modal ${rp(r.total_modal)}` : ''}${r.catatan ? ` · ${esc(r.catatan)}` : ''}${r.status === 'batal' ? ` · Alasan batal: ${esc(r.batal_alasan || '-')}` : ''}</div>
+        ${r.status === 'selesai' && can('produksi.batal') ? `<div style="margin-top:6px"><button class="btn ghost sm" data-pb="${r.id}">Batalkan</button></div>` : ''}</div>`).join('') || '<p class="empty">Belum ada produksi.</p>'}</div>`;
+    el.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => {
+      const r = rs.data.find(x => x.rakitan_id == b.dataset.pr);
+      const m = modal(`<h3>Catat produksi</h3><b>${esc(r.nama)}</b><label>Jumlah porsi yang dibuat</label><input id="jm" type="number" min="0" step="any" inputmode="decimal">
+        <label>Catatan (opsional)</label><input id="ct"><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan produksi</button></div>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      m.querySelector('#ok').onclick = async () => {
+        const j = parseFloat(String(m.querySelector('#jm').value).replace(',', '.')); if (!(j > 0)) return toast('Jumlah produksi harus lebih dari 0');
+        m.querySelector('#ok').disabled = true;
+        const { error } = await db.rpc('catat_produksi', { p_rakitan_id: r.rakitan_id, p_jumlah: j, p_catatan: m.querySelector('#ct').value.trim() || null });
+        if (error) { m.querySelector('#ok').disabled = false; return toast(ERRMIG(error)); }
+        m.remove(); toast('Produksi dicatat'); produksi();
+      };
+    });
+    el.querySelectorAll('[data-pb]').forEach(b => b.onclick = () => {
+      const m = modal(`<h3>Batalkan produksi</h3><p class="mut">Stok produk jadi dikurangi dan semua bahan/barang komponen dikembalikan. Ditolak jika produk sudah terjual atau stoknya sudah berubah.</p>
+        <label>Alasan (wajib)</label><input id="al"><br><div class="row"><button class="btn ghost" id="x">Kembali</button><button class="btn" id="ok">Batalkan produksi</button></div>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      m.querySelector('#ok').onclick = async () => {
+        const al = m.querySelector('#al').value.trim(); if (al.length < 3) return toast('Alasan pembatalan wajib diisi');
+        const { error } = await db.rpc('batalkan_produksi', { p_id: +b.dataset.pb, p_alasan: al });
+        if (error) return toast(ERRMIG(error)); m.remove(); toast('Produksi dibatalkan'); produksi();
+      };
+    });
+  }
+
+  return { pengaturan, hpp, produksi, printerCard, printerPicker, printReceiptUI, labelModal };
 }

@@ -2,9 +2,9 @@
 
 ## Urutan memasang (PENTING)
 1. **Backup Supabase** dulu (Database > Backups, atau ekspor tabel). Sebaiknya coba dulu di project Supabase salinan.
-2. SQL Editor, jalankan **berurutan**: `migrasi_v2.sql` (kalau belum), `migrasi_v3.sql`, lalu `migrasi_v3_tahap2.sql`. Masing-masing satu transaksi dan aman diulang; jika error, tidak ada yang berubah.
+2. SQL Editor, jalankan **berurutan**: `migrasi_v2.sql` (kalau belum), `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, lalu `migrasi_v3_perbaikan.sql` (patch perbaikan: produksi, stok pecahan, mode rakitan, view audit aman). Masing-masing satu transaksi dan aman diulang; jika error, tidak ada yang berubah.
 3. Baru pasang web / APK versi ini (aplikasi memanggil fungsi yang hanya ada setelah migrasi).
-4. Build APK: workflow sekarang memakai `npm install` (plugin scanner baru belum ada di package-lock.json). Setelah build pertama berhasil, boleh jalankan `npm install` di komputer lalu commit `package-lock.json` yang baru dan kembalikan ke `npm ci`.
+4. Build APK: `package-lock.json` sudah diperbarui dan memuat plugin scanner ML Kit. Setelah build APK debug pertama berhasil, workflow boleh dikembalikan dari `npm install` ke `npm ci`.
 
 ## Yang dikerjakan
 | Area | Perubahan |
@@ -25,8 +25,24 @@
 ## Catatan jujur: belum teruji
 - SQL belum dijalankan di Postgres/Supabase (tidak tersedia saat penyusunan).
 - Kode Java (FileSaverPlugin, perubahan BtPrinterPlugin) belum dikompilasi; plugin ML Kit belum pernah di-build.
-- Tes Playwright sudah ditulis/diperbarui tetapi belum dijalankan. Logika dicek dengan simulasi Node (demo.js) dan harness render DOM tiruan: 0 error.
+- Tes Playwright (mode demo) sudah dijalankan: 62 dari 62 lulus di Chromium. Ini hanya membuktikan tampilan dan logika demo; database Supabase asli tidak ikut diuji.
 - Printer Bluetooth fisik dan scan kemasan asli belum diuji.
 - Izin "Unduh laporan" hanya mengatur tombol di aplikasi; data tetap bisa dilihat oleh yang punya izin "Lihat laporan".
 - Kolom baru di tabel products / transaction_items perlu `grant select (kolom) ... to authenticated` manual.
 - Diskon: aplikasi belum punya fitur diskon, jadi belum ada izin diskon.
+
+## Perbaikan tes (5 Nov 2026)
+- Bug: hasil pencarian lama yang datang terlambat menimpa hasil terbaru di tab Barang dan Kasir (`app.js`, penomoran permintaan `seq`/`rseq`).
+- Bug demo: data contoh hari ini bisa bertanggal di masa depan sehingga transaksi baru tidak tampil paling atas di Riwayat (`demo.js`).
+- Tes disesuaikan dengan tombol V3 (Cetak Struk Bluetooth, Unduh PDF, Bagikan) dan menunggu daftar terfilter sebelum mengecek isinya.
+
+## Patch perbaikan V3 (`migrasi_v3_perbaikan.sql`)
+- **Stok pecahan**: stok barang dan komponen resep boleh 4 desimal (0,1 atau 0,75 per porsi). Kebutuhan yang membulat ke 0 ditolak dengan pesan jelas.
+- **Mode rakitan**: *tanpa stok produk jadi* (bahan/komponen dipotong saat dijual; stok produk tidak dihitung) atau *dengan stok produk jadi* (dibuat lewat Produksi, dijual dari stok jadi). Diatur di menu HPP, tombol Mode stok. Mode hanya bisa kembali ke "tanpa stok" kalau stok produk jadi 0.
+- **Menu Produksi** (izin `produksi.lihat/catat/batal`): Petugas Stok bisa mencatat produksi tanpa izin HPP/modal. Modal rata-rata produk jadi dihitung tertimbang; HPP per batch tersimpan. Batal batch hanya kalau belum ada pergerakan stok lanjutan.
+- **View aman**: `v_production_runs`, `v_produksi_resep`, `v_audit_log`. Tabel `audit_log` dan `production_runs` tidak bisa dibaca langsung; angka modal disembunyikan tanpa izin `modal.lihat`.
+- **Izin**: kombinasi izin yang tidak lengkap (mis. Tambah stok tanpa Lihat stok) ditolak database.
+- **Transaksi**: client_id ganda aman walau bersamaan; transaksi V2 lama yang stoknya tidak bisa ditautkan dengan pasti ditolak pembatalannya (stok tidak ditebak).
+- **Laporan**: hanya transaksi selesai; tanpa izin `transaksi.semua` filter pegawai lain diabaikan; Stok Barang memuat rakitan dengan stok jadi saja; harga bahan disembunyikan tanpa `modal.lihat`.
+- **Terakhir diuji**: `tests/sql/jalankan.sh` (77 pemeriksaan di PostgreSQL 16, termasuk migrasi dijalankan dua kali) dan Playwright 72 tes lulus. Belum diuji: Supabase asli (project salinan), APK, printer Bluetooth, scanner (checklist G di QA_V3_PERBAIKAN.md).
+- Catatan: ringkasan/harian/top produk di Laporan masih menghitung seluruh toko untuk pemegang `laporan.lihat`; hanya laporan rinci (Transaksi/Produk) yang dibatasi per pegawai.

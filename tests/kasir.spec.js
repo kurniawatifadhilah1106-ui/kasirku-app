@@ -73,7 +73,7 @@ test('stok berkurang & transaksi tercatat setelah penjualan', async ({ page }) =
   await page.locator('.chip', { hasText: 'Uang pas' }).click();
   await page.locator('#go').click();
   await expect(page.getByRole('heading', { name: 'Transaksi berhasil' })).toBeVisible();
-  const kode = (await page.locator('.ov .kv').first().innerText()).match(/TRK-\d+/)[0];
+  const kode = (await page.locator('.ov').innerText()).match(/TRK-\d+/)[0];
   await page.locator('.ov #ok').click();
 
   await tab(page, 'barang'); // stok awal 60 -> 58

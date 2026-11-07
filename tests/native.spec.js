@@ -134,7 +134,7 @@ test('Cetak struk gagal: pesan jelas dan aplikasi tetap jalan', async ({ page })
   await page.evaluate(() => { localStorage.setItem('kasirku_printer', JSON.stringify({ name: 'RPP02N', address: 'AA:BB:CC:00:11:22' })); window.__calls.printFail = true; });
   await bukaStruk(page); await page.getByRole('button', { name: 'Cetak struk' }).click();
   await expect(page.locator('#toast')).toContainText('printer tidak merespons');
-  await expect(page.getByRole('button', { name: 'Bagikan PDF' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unduh PDF' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Bagikan' })).toBeVisible();
 });
 
 test('Setelah bayar: struk bisa langsung dicetak ke printer yang tersimpan', async ({ page }) => {

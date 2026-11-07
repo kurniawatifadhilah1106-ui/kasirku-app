@@ -4,7 +4,7 @@ function modules3(c) {
   const { db, $, esc, rp, num, toast, modal, can, getMe, cfg, friendly, download, getStore, lbl, iso, wibStr, getCats, getProducts, sharePdf, savePdf, supabase, printReceiptUI } = c;
   const KP = window.KasirPrint;
   const MIG = e => (e && (e.code === '42P01' || e.code === '42703' || e.code === 'PGRST202' || /does not exist|schema cache|Could not find/i.test(e.message || '')))
-    ? 'Database belum dimigrasi. Jalankan docs/migrasi_v3_tahap2.sql di Supabase (SQL Editor).' : (e && e.message) || friendly(e);
+    ? 'Database belum dimigrasi. Jalankan docs/migrasi_v3_tahap2.sql lalu docs/migrasi_v3_perbaikan.sql di Supabase (SQL Editor).' : (e && e.message) || friendly(e);
   const fmtN = n => (Math.round(num(n) * 100) / 100).toLocaleString('id-ID');
 
   // =====================================================================
@@ -14,6 +14,7 @@ function modules3(c) {
     ['Barang', { lihat: 'barang.lihat', tambah: 'barang.tambah', edit: 'barang.edit', hapus: 'barang.hapus' }],
     ['Stok', { lihat: 'stok.lihat', tambah: 'stok.tambah', edit: 'stok.koreksi' }],
     ['HPP', { lihat: 'hpp.lihat', tambah: 'hpp.tambah', edit: 'hpp.edit', hapus: 'hpp.hapus' }],
+    ['Produksi', { lihat: 'produksi.lihat', tambah: 'produksi.catat', hapus: 'produksi.batal' }],
     ['Transaksi', { lihat: 'transaksi.lihat', tambah: 'transaksi.buat', hapus: 'transaksi.batal' }],
     ['Laporan', { lihat: 'laporan.lihat' }],
     ['Pengaturan Toko', { lihat: 'toko.lihat', edit: 'toko.edit' }],
@@ -26,7 +27,7 @@ function modules3(c) {
   const TEMPLATE = {
     admin: ALL,
     kasir: ['barang.lihat', 'stok.lihat', 'transaksi.lihat', 'transaksi.buat', 'struk.cetak_ulang'],
-    gudang: ['barang.lihat', 'stok.lihat', 'stok.tambah', 'stok.koreksi'],
+    gudang: ['barang.lihat', 'stok.lihat', 'stok.tambah', 'stok.koreksi', 'produksi.lihat', 'produksi.catat'],
     custom: [],
   };
   const ROLES = [['admin', 'Admin'], ['kasir', 'Kasir'], ['gudang', 'Petugas Stok / Gudang'], ['custom', 'Custom']];
@@ -34,7 +35,7 @@ function modules3(c) {
   const REQ = {};   // izin => izin yang wajib ikut (mis. Edit butuh Lihat)
   MODUL.forEach(([, m]) => Object.entries(m).forEach(([col, k]) => { if (col !== 'lihat') REQ[k] = m.lihat; }));
   Object.assign(REQ, { 'transaksi.semua': 'transaksi.lihat', 'struk.cetak_ulang': 'transaksi.lihat', 'laporan.unduh': 'laporan.lihat', 'hpp.lihat': 'modal.lihat', 'harga.ubah_jual': 'barang.lihat' });
-  const NOTE_IZIN = 'Stok › Edit = koreksi stok. Transaksi › Tambah = membuat transaksi, Hapus = membatalkan. Akun › Hapus = menonaktifkan akun.';
+  const NOTE_IZIN = 'Stok › Edit = koreksi stok. Transaksi › Tambah = membuat transaksi, Hapus = membatalkan. Akun › Hapus = menonaktifkan akun. Produksi › Tambah = mencatat produksi, Hapus = membatalkan produksi (tanpa izin HPP/modal, angka modal tetap tersembunyi).';
 
   // Editor peran + izin (dipakai saat membuat akun dan mengatur akses)
   function accessEditor(box, init) {
@@ -132,14 +133,19 @@ function modules3(c) {
     ubah_harga_jual: 'Ubah harga jual', ubah_modal: 'Ubah harga modal', ubah_hpp_bahan: 'Ubah HPP bahan', tambah_stok: 'Tambah stok', koreksi_stok: 'Koreksi stok',
     tambah_stok_bahan: 'Tambah stok bahan', koreksi_stok_bahan: 'Koreksi stok bahan', batalkan_transaksi: 'Batalkan transaksi', ubah_pengaturan_toko: 'Ubah pengaturan toko',
     ubah_akses: 'Ubah akun / hak akses', tambah_produk: 'Tambah barang', aktifkan_produk: 'Aktifkan barang', nonaktifkan_produk: 'Nonaktifkan barang', tambah_resep: 'Tambah resep', ubah_resep: 'Ubah resep',
+    catat_produksi: 'Catat produksi', batalkan_produksi: 'Batalkan produksi', ubah_mode_rakitan: 'Ubah mode stok rakitan',
   };
   const FILTER = [['Semua', null], ['Harga & modal', ['ubah_harga_jual', 'ubah_modal', 'ubah_hpp_bahan']], ['Stok', ['tambah_stok', 'koreksi_stok', 'tambah_stok_bahan', 'koreksi_stok_bahan']],
-    ['Transaksi', ['batalkan_transaksi']], ['Toko', ['ubah_pengaturan_toko']], ['Akun & akses', ['ubah_akses']], ['Barang & resep', ['tambah_produk', 'aktifkan_produk', 'nonaktifkan_produk', 'tambah_resep', 'ubah_resep']]];
+    ['Transaksi', ['batalkan_transaksi']], ['Toko', ['ubah_pengaturan_toko']], ['Akun & akses', ['ubah_akses']], ['Barang & resep', ['tambah_produk', 'aktifkan_produk', 'nonaktifkan_produk', 'tambah_resep', 'ubah_resep', 'ubah_mode_rakitan']], ['Produksi', ['catat_produksi', 'batalkan_produksi']]];
   const KOLOM_TOKO = { nama_toko: 'nama', alamat: 'alamat', telepon: 'telepon', deskripsi: 'deskripsi', footer_struk: 'footer struk', qris_url: 'QRIS', rekening: 'rekening', lebar_kertas: 'ukuran kertas' };
   function describe(r) {
     const d = r.detail || {}, a = r.aksi;
+    if ((a === 'ubah_modal' || a === 'ubah_hpp_bahan') && d.dari === undefined) return `${esc(d.nama)}: angka modal disembunyikan (butuh izin Lihat harga modal)`;
     if (a === 'ubah_harga_jual' || a === 'ubah_modal') return `${esc(d.nama)}: ${rp(d.dari)} → ${rp(d.ke)}`;
     if (a === 'ubah_hpp_bahan') return `${esc(d.nama)}: ${fmtN(d.dari)} → ${fmtN(d.ke)} per satuan`;
+    if (a === 'catat_produksi') return `${esc(d.nama)}: +${fmtN(d.jumlah)} porsi`;
+    if (a === 'batalkan_produksi') return `${esc(d.nama)}: −${fmtN(d.jumlah)} porsi. Alasan: ${esc(d.alasan)}`;
+    if (a === 'ubah_mode_rakitan') return `${esc(d.nama)}: ${d.mode === 'dengan_stok_jadi' ? 'dengan stok produk jadi' : 'tanpa stok produk jadi'}`;
     if (a === 'tambah_stok' || a === 'tambah_stok_bahan') return `${esc(d.nama)}: +${fmtN(d.jumlah)}`;
     if (a === 'koreksi_stok' || a === 'koreksi_stok_bahan') return `${esc(d.nama)}: ${fmtN(d.dari)} → ${fmtN(d.ke)}`;
     if (a === 'batalkan_transaksi') return `${esc(d.kode)} (${rp(d.total)}). Alasan: ${esc(d.alasan)}`;
@@ -157,7 +163,7 @@ function modules3(c) {
     if (!can('audit.lihat')) { el.innerHTML = '<p class="empty">Kamu tidak punya izin melihat audit.</p>'; return; }
     let f = 0, lim = 50;
     async function load() {
-      let q = db.from('audit_log').select('*').order('created_at', { ascending: false }).limit(lim); if (FILTER[f][1]) q = q.in('aksi', FILTER[f][1]);
+      let q = db.from('v_audit_log').select('*').order('created_at', { ascending: false }).limit(lim); if (FILTER[f][1]) q = q.in('aksi', FILTER[f][1]);
       const { data, error } = await q; if (error) { el.innerHTML = `<div class="warn">${esc(MIG(error))}</div>`; return; }
       el.innerHTML = `<b>Audit aktivitas</b><p class="mut">Riwayat perubahan penting oleh pegawai. Hanya akun dengan izin khusus yang bisa melihat.</p><div id="fc">${FILTER.map(([n], i) => `<span class="chip ${i === f ? 'on' : ''}" data-f="${i}">${n}</span>`).join('')}</div>
         ${data.map(r => `<div class="card" style="display:block"><div class="kv"><b>${esc(AKSI[r.aksi] || r.aksi)}</b><span class="mut">${wibStr(r.created_at)}</span></div><div>${describe(r)}</div><div class="mut">oleh ${esc(r.user_nama || 'sistem')}</div></div>`).join('') || '<p class="empty">Belum ada aktivitas.</p>'}

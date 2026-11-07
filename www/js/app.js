@@ -187,13 +187,13 @@ function loginView() {
 function shell() {
   const NAMA = { hpp: 'HPP', akun: 'Akun', audit: 'Audit' };
   const tabs = ['dashboard', ...(can('transaksi.buat') ? ['kasir'] : []), ...(can('barang.lihat') || can('stok.lihat') ? ['barang'] : []), ...(can('transaksi.lihat') || can('transaksi.buat') || can('transaksi.semua') ? ['transaksi'] : []),
-    ...(can('laporan.lihat') ? ['laporan'] : []), ...(can('hpp.lihat') ? ['hpp'] : []), ...(can('akun.lihat') ? ['akun'] : []), ...(can('audit.lihat') ? ['audit'] : []), ...(can('toko.lihat') ? ['pengaturan'] : []), 'profil'];
+    ...(can('laporan.lihat') ? ['laporan'] : []), ...(can('produksi.lihat') ? ['produksi'] : []), ...(can('hpp.lihat') ? ['hpp'] : []), ...(can('akun.lihat') ? ['akun'] : []), ...(can('audit.lihat') ? ['audit'] : []), ...(can('toko.lihat') ? ['pengaturan'] : []), 'profil'];
   if (!tabs.includes(tab)) tab = tabs[0];
   $('#app').innerHTML = `<header><b class="or" id="hn">${esc(STORE?.nama_toko || localStorage.getItem('kasirku_toko') || 'KasirKu')}</b><span class="mut">${esc(me.nama)} (${ROLE_LBL[me.role] || me.role}) <button class="btn ghost sm" id="out">Keluar</button></span></header>
   <nav>${tabs.map(t => `<button data-t="${t}" class="${t === tab ? 'on' : ''}">${NAMA[t] || t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</nav><div id="main"></div>`;
   $('#out').onclick = async () => { await db.auth.signOut(); me = null; STORE = null; tab = 'kasir'; loginView(); };
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; shell(); });
-  ({ kasir, barang, laporan: X.laporan, dashboard: X.dashboard, transaksi: X.transaksi, pengaturan: X.pengaturan, hpp: X.hpp, akun: X.akun, audit: X.audit, profil })[tab]();
+  ({ kasir, barang, laporan: X.laporan, dashboard: X.dashboard, transaksi: X.transaksi, pengaturan: X.pengaturan, hpp: X.hpp, produksi: X.produksi, akun: X.akun, audit: X.audit, profil })[tab]();
 }
 
 // ---------- data barang ----------
@@ -204,6 +204,9 @@ async function getProducts(q = '', cat = null, aktif = true) {
   if (q) r = r.or(`nama.ilike.%${q}%,sku.ilike.%${q}%,barcode.ilike.%${q}%`);
   const { data, error } = await r.order('nama'); if (error) throw error; return data;
 }
+// rakitan TANPA stok produk jadi: stok tidak dihitung, bahan/komponen dipotong saat dijual
+const tanpaStok = p => !!p.is_rakitan && p.mode_stok !== 'dengan_stok_jadi';
+const dec = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 const getCats = async () => (await db.from('categories').select('*').order('nama')).data || [];
 const thumb = p => p.gambar_url ? `<img src="${esc(p.gambar_url)}" alt="" onerror="this.outerHTML='<div class=ph>📦</div>'">` : '<div class="ph">📦</div>';
 
@@ -265,7 +268,7 @@ async function kasir() {
   }
   function addToCart(p) {
     const c = cart[p.id] || 0;
-    if (p.is_rakitan) { cart[p.id] = c + 1; return true; } // rakitan: stok dihitung dari komponen resep, dicek server saat bayar
+    if (tanpaStok(p)) { cart[p.id] = c + 1; return true; } // rakitan tanpa stok jadi: stok komponen dicek server saat bayar
     if (p.stok <= 0) { toast(`${p.nama} habis.`); return false; }
     if (c >= p.stok) { toast(`Stok ${p.nama} tersisa ${p.stok}.`); return false; }
     cart[p.id] = c + 1; return true;
@@ -290,12 +293,13 @@ async function kasir() {
   }
   function kc() { const k = $('#kc'); if (!k) return; k.innerHTML = [`<span class="chip ${cat ? '' : 'on'}" data-c="">Semua</span>`, ...cats.map(c => `<span class="chip ${cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.nama)}</span>`)].join('');
     k.onclick = e => { const c = e.target.closest('.chip'); if (!c) return; cat = c.dataset.c ? +c.dataset.c : null; kc(); refresh(); }; }
-  async function refresh() { try { prods = await getProducts(q, cat); prods.forEach(p => known[p.id] = p); list(); } catch (e) { toast(e.message); } }
+  let rseq = 0; // nomor permintaan: hasil pencarian lama yang telat datang tidak boleh menimpa hasil terbaru
+  async function refresh() { const my = ++rseq; try { const r = await getProducts(q, cat); if (my !== rseq) return; prods = r; prods.forEach(p => known[p.id] = p); list(); } catch (e) { if (my === rseq) toast(e.message); } }
   function list() {
     if (!$('#list')) return;
     $('#list').innerHTML = prods.length ? prods.map(p => { const n = cart[p.id] || 0;
-      return `<div class="card">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="or">${rp(p.harga_jual)}</div><div class="mut">${p.is_rakitan ? 'Dibuat saat dipesan' : p.stok <= 0 ? 'Stok habis' : `Stok ${p.stok} ${esc(p.satuan)}`}</div></div>
-      ${!p.is_rakitan && p.stok <= 0 ? '' : n ? `<div class="qty"><button data-a="dec" data-id="${p.id}">−</button><b>${n}</b><button data-a="inc" data-id="${p.id}">+</button></div>` : `<div class="qty"><button data-a="inc" data-id="${p.id}">+</button></div>`}</div>`; }).join('') : '<p class="empty">Tidak ada barang yang cocok.</p>';
+      return `<div class="card">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="or">${rp(p.harga_jual)}</div><div class="mut">${tanpaStok(p) ? 'Stok tidak dihitung · Dibuat saat dipesan' : p.stok <= 0 ? 'Stok habis' : `Stok ${p.stok} ${esc(p.satuan)}`}</div></div>
+      ${!tanpaStok(p) && p.stok <= 0 ? '' : n ? `<div class="qty"><button data-a="dec" data-id="${p.id}">−</button><b>${n}</b><button data-a="inc" data-id="${p.id}">+</button></div>` : `<div class="qty"><button data-a="inc" data-id="${p.id}">+</button></div>`}</div>`; }).join('') : '<p class="empty">Tidak ada barang yang cocok.</p>';
     $('#cart').style.display = cnt() ? 'flex' : 'none';
     $('#cart').innerHTML = `<div><div class="mut">${Object.keys(cart).length} barang (${cnt()} item)</div><b style="font-size:18px">${rp(total())}</b></div><button class="btn" id="pay">Bayar</button>`;
     $('#pay').onclick = checkout;
@@ -376,7 +380,7 @@ async function kasir() {
 
 // ---------- BARANG ----------
 async function barang() {
-  const el = $('#main'); let cats = await getCats(), q = '', cat = null, aktif = true, timer;
+  const el = $('#main'); let cats = await getCats(), q = '', cat = null, aktif = true, timer, seq = 0;
   el.innerHTML = `<div class="row"><input id="q" placeholder="Cari nama, SKU, atau barcode"><button class="btn sq" id="sc">▦</button></div>
   ${can('barang.tambah') || can('barang.edit') ? `<div class="row">${can('barang.tambah') ? '<button class="btn" id="add">+ Tambah barang baru</button>' : ''}<button class="btn ghost" id="kat">Kelola kategori</button></div>` : ''}
   <div id="sm"></div><div id="chips"></div><div class="mut" id="cnt" style="margin:4px 0"></div><div id="list"></div>`;
@@ -398,20 +402,22 @@ async function barang() {
   async function load() {
     $('#chips').innerHTML = [`<span class="chip ${cat ? '' : 'on'}" data-c="">Semua</span>`, ...cats.map(c => `<span class="chip ${cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.nama)}</span>`),
       ...(can('barang.edit') || can('barang.hapus') ? [`<br><span class="chip ${aktif ? 'on' : ''}" data-a="1">Aktif</span><span class="chip ${aktif ? '' : 'on'}" data-a="0">Nonaktif</span>`] : [])].join('');
-    try { items = await getProducts(q, cat, aktif); } catch (e) { return toast('Gagal memuat barang: ' + e.message); }
+    const my = ++seq; // hasil pencarian lama yang datang terlambat diabaikan
+    let got; try { got = await getProducts(q, cat, aktif); } catch (e) { return toast('Gagal memuat barang: ' + e.message); }
     const { data: sm } = await db.from('v_stock_summary').select('*').maybeSingle(); const S = sm || {};
+    if (my !== seq) return; items = got;
     $('#sm').innerHTML = `<div class="mut">Kondisi stok gudang (${num(S.total_item)} item)</div><div class="grid" style="margin:4px 0 8px">${box('Stok aman', num(S.stok_aman))}${box('Hampir habis', num(S.hampir_habis))}${box('Habis', num(S.stok_habis))}</div>`; $('#cnt').textContent = items.length + ' barang';
-    $('#list').innerHTML = items.length ? items.map(p => `<div class="card" style="display:block"><div style="display:flex;gap:10px">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="mut">SKU ${esc(p.sku || '-')} | ${p.is_rakitan ? 'Rakitan: stok dari komponen resep' : `Sisa ${p.stok} ${esc(p.satuan)}`}</div><div class="mut">${esc(p.kategori || '')}</div></div><span class="st ${p.aktif ? p.status_stok : ''}" style="height:fit-content">${p.aktif ? { aman: 'Stok Aman', menipis: 'Hampir Habis', habis: 'Stok Habis!', rakitan: 'Rakitan' }[p.status_stok] : 'Nonaktif'}</span></div>
+    $('#list').innerHTML = items.length ? items.map(p => `<div class="card" style="display:block"><div style="display:flex;gap:10px">${thumb(p)}<div class="grow"><b>${esc(p.nama)}</b><div class="mut">SKU ${esc(p.sku || '-')} | ${tanpaStok(p) ? 'Rakitan: stok tidak dihitung (bahan dipotong saat dijual)' : p.is_rakitan ? `Rakitan · stok produk jadi ${p.stok} ${esc(p.satuan)}` : `Sisa ${p.stok} ${esc(p.satuan)}`}</div><div class="mut">${esc(p.kategori || '')}</div></div><span class="st ${p.aktif ? p.status_stok : ''}" style="height:fit-content">${p.aktif ? { aman: 'Stok Aman', menipis: 'Hampir Habis', habis: 'Stok Habis!', rakitan: 'Rakitan' }[p.status_stok] : 'Nonaktif'}</span></div>
       <div class="grid" style="margin:8px 0">${can('modal.lihat') ? `<div class="box"><span class="mut">Modal</span><b>${rp(p.harga_beli)}</b></div>` : ''}<div class="box"><span class="mut">Jual</span><b class="or">${rp(p.harga_jual)}</b></div>${can('modal.lihat') ? `<div class="box"><span class="mut">Margin</span><b style="color:var(--${p.margin >= 0 ? 'g' : 'r'})">${rp(p.margin)}</b></div>` : ''}</div>
-      ${[!p.is_rakitan && (can('stok.tambah') || can('stok.koreksi')) ? `<button class="btn ghost sm" data-act="stock" data-id="${p.id}">+ Stok / Sesuaikan</button>` : '',
+      ${[(!p.is_rakitan && (can('stok.tambah') || can('stok.koreksi'))) || (p.is_rakitan && !tanpaStok(p) && can('stok.koreksi')) ? `<button class="btn ghost sm" data-act="stock" data-id="${p.id}">+ Stok / Sesuaikan</button>` : '',
         can('stok.lihat') ? `<button class="btn ghost sm" data-act="hist" data-id="${p.id}">Riwayat</button>` : '',
         can('barang.edit') ? `<button class="btn ghost sm" data-act="label" data-id="${p.id}">Label</button>` : '',
         can('barang.edit') ? `<button class="btn ghost sm" data-act="edit" data-id="${p.id}">Edit</button>` : (can('harga.ubah_jual') ? `<button class="btn ghost sm" data-act="harga" data-id="${p.id}">Ubah harga</button>` : ''),
         (p.aktif ? can('barang.hapus') : can('barang.edit')) ? `<button class="btn ghost sm" data-act="tog" data-id="${p.id}">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''].filter(Boolean).join(' ')}</div>`).join('') : '<p class="empty">Tidak ada barang.</p>';
   }
   async function stock(p) {
-    const m = modal(`<h3>${esc(p.nama)}</h3><p class="mut">Stok sekarang: ${p.stok} ${esc(p.satuan)}</p>${can('stok.tambah') ? '<label>Tambah stok (barang masuk)</label><input id="in" type="number" min="1">' : ''}${can('stok.koreksi') ? `<label>${can('stok.tambah') ? 'Atau sesuaikan' : 'Sesuaikan'} stok menjadi (hasil stok opname)</label><input id="adj" type="number" min="0">` : ''}<label>Catatan (opsional)</label><input id="n"><br><button class="btn full" id="ok">Simpan</button>`);
-    m.querySelector('#ok').onclick = async () => { const i = parseInt(m.querySelector('#in')?.value), a = parseInt(m.querySelector('#adj')?.value), n = m.querySelector('#n').value.trim() || null;
+    const m = modal(`<h3>${esc(p.nama)}</h3><p class="mut">Stok sekarang: ${p.stok} ${esc(p.satuan)}</p>${can('stok.tambah') && !p.is_rakitan ? '<label>Tambah stok (barang masuk, boleh pecahan: 0,5)</label><input id="in" type="number" min="0" step="any" inputmode="decimal">' : ''}${can('stok.koreksi') ? `<label>${can('stok.tambah') && !p.is_rakitan ? 'Atau sesuaikan' : 'Sesuaikan'} stok menjadi (hasil stok opname)</label><input id="adj" type="number" min="0" step="any" inputmode="decimal">` : ''}<label>Catatan (opsional)</label><input id="n"><br><button class="btn full" id="ok">Simpan</button>`);
+    m.querySelector('#ok').onclick = async () => { const i = dec(m.querySelector('#in')?.value), a = dec(m.querySelector('#adj')?.value), n = m.querySelector('#n').value.trim() || null;
       if (!(i > 0) && isNaN(a)) return toast('Isi salah satu kolom');
       const { error } = i > 0 ? await db.rpc('restock_product', { p_product_id: p.id, p_jumlah: i, p_catatan: n }) : await db.rpc('adjust_stock', { p_product_id: p.id, p_stok_baru: a, p_catatan: n });
       if (error) return toast(error.message); m.remove(); load(); };
