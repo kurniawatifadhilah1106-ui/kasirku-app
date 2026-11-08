@@ -10,8 +10,8 @@ function views(c) {
     if (d.error) return toast(d.error.message);
     const x = d.data[0] || {}, p = x.persen_vs_kemarin, S = s.data || {}, fq = n => (Math.round(num(n) * 100) / 100).toLocaleString('id-ID');
     const bahanRendah = (bhn.data || []).filter(b => num(b.stok_minimum) > 0 && num(b.stok) <= num(b.stok_minimum));
-    const adm = can('modal.lihat');
-    el.innerHTML = `<h3 style="margin:4px 0">Hari ini</h3><div class="grid">${box('Total Penjualan', rp(x.penjualan_hari_ini), 'or')}${adm ? box('Modal Barang Terjual', rp(x.modal_terjual)) + box('Laba Kotor', rp(x.estimasi_laba)) : box('vs Kemarin', p == null ? '-' : (p >= 0 ? '+' : '') + p + '%')}${box('Jumlah Transaksi', num(x.jumlah_transaksi))}${box('Produk Terjual', num(x.produk_keluar))}${adm ? box('Margin Laba Kotor', num(x.margin_persen) + '%') : box('Kemarin', rp(x.penjualan_kemarin))}</div>
+    const adm = can('modal.lihat'), bisaJual = can('transaksi.lihat') || can('transaksi.buat') || can('transaksi.semua') || can('laporan.lihat');   // Petugas Stok dll: tanpa angka penjualan
+    el.innerHTML = `${bisaJual ? `<h3 style="margin:4px 0">Hari ini</h3><div class="grid">${box('Total Penjualan', rp(x.penjualan_hari_ini), 'or')}${adm ? box('Modal Barang Terjual', rp(x.modal_terjual)) + box('Laba Kotor', rp(x.estimasi_laba)) : box('vs Kemarin', p == null ? '-' : (p >= 0 ? '+' : '') + p + '%')}${box('Jumlah Transaksi', num(x.jumlah_transaksi))}${box('Produk Terjual', num(x.produk_keluar))}${adm ? box('Margin Laba Kotor', num(x.margin_persen) + '%') : box('Kemarin', rp(x.penjualan_kemarin))}</div>` : '<h3 style="margin:4px 0">Ringkasan stok</h3>'}
     <h3>Status stok</h3><div class="grid">${box('Aman', num(S.stok_aman))}${box('Hampir habis', num(S.hampir_habis))}${box('Habis', num(S.stok_habis))}</div>
     <h3>Perlu restok</h3>${(low.data || []).map(r => `<div class="card"><div class="grow"><b>${esc(r.nama)}</b><div class="mut">Sisa ${r.stok} ${esc(r.satuan)} (min ${r.stok_minimum})</div></div><span class="st ${r.stok == 0 ? 'habis' : 'menipis'}">${r.stok == 0 ? 'Habis' : 'Menipis'}</span></div>`).join('') + bahanRendah.map(r => `<div class="card"><div class="grow"><b>${esc(r.nama)}</b> <span class="mut">(bahan)</span><div class="mut">Sisa ${fq(r.stok)} ${esc(r.satuan)} (min ${fq(r.stok_minimum)})</div></div><span class="st ${num(r.stok) <= 0 ? 'habis' : 'menipis'}">${num(r.stok) <= 0 ? 'Habis' : 'Menipis'}</span></div>`).join('') || '<p class="mut">Semua stok aman.</p>'}`;
   }
@@ -87,7 +87,23 @@ async function start() {
   } catch {}
     if (!p) { toast('Profil tidak ditemukan'); await db.auth.signOut(); return loginView(); }
   if (p.aktif === false) { await db.auth.signOut(); loginView(); return toast('Akun belum aktif atau dinonaktifkan. Hubungi admin.'); }
-  me = { ...p, id: uid }; if (!Array.isArray(me.perms)) me.perms = []; await getStore(); shell();
+  me = { ...p, id: uid }; if (!Array.isArray(me.perms)) me.perms = []; await getStore(); shell(); jagaSesi();
+}
+// Akun yang dinonaktifkan / hak aksesnya diubah admin berlaku TANPA menunggu login ulang (server sudah menolak; ini menyamakan tampilan)
+let sesiTimer = null, sesiListener = false;
+function jagaSesi() {
+  clearInterval(sesiTimer);
+  const cek = async () => {
+    if (!me) return;
+    let r; try { r = await db.from('profiles').select('nama,role,aktif,perms').eq('id', me.id).maybeSingle(); } catch { return; }
+    if (r.error) return;   // koneksi/galat sementara: jangan mengeluarkan paksa
+    const p = r.data;
+    if (!p || p.aktif === false) { clearInterval(sesiTimer); await db.auth.signOut(); me = null; STORE = null; tab = 'kasir'; loginView(); return toast('Akun dinonaktifkan. Hubungi admin.'); }
+    const perms = Array.isArray(p.perms) ? p.perms : [];
+    if (p.role !== me.role || JSON.stringify(perms) !== JSON.stringify(me.perms)) { me = { ...me, nama: p.nama, role: p.role, perms }; tab = 'kasir'; shell(); toast('Hak akses kamu diperbarui'); }
+  };
+  window.__cekSesi = cek; sesiTimer = setInterval(cek, 60000);
+  if (!sesiListener) { sesiListener = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) window.__cekSesi(); }); }
 }
 function loginView() {
   $('#app').innerHTML = `
@@ -208,7 +224,8 @@ async function getProducts(q = '', cat = null, aktif = true) {
 const tanpaStok = p => !!p.is_rakitan && p.mode_stok !== 'dengan_stok_jadi';
 const dec = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 const getCats = async () => (await db.from('categories').select('*').order('nama')).data || [];
-const thumb = p => p.gambar_url ? `<img src="${esc(p.gambar_url)}" alt="" onerror="this.outerHTML='<div class=ph>📦</div>'">` : '<div class="ph">📦</div>';
+document.addEventListener('error', ev => { const t = ev.target; if (t && t.tagName === 'IMG' && t.dataset && t.dataset.fb !== undefined) t.outerHTML = '<div class="ph">📦</div>'; }, true);   // foto rusak -> ikon (tanpa handler inline, agar sesuai CSP)
+const thumb = p => p.gambar_url ? `<img src="${esc(p.gambar_url)}" alt="" data-fb>` : '<div class="ph">📦</div>';
 
 async function scan(cb) {
   // 1) Android: scanner ML Kit (Google) -- jauh lebih andal untuk barcode batang pada kemasan jajanan

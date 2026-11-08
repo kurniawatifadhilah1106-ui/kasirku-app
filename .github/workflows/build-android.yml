@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm install --no-audit --no-fund   # V3: plugin scanner baru, package-lock belum diperbarui
+      - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - name: Simpan laporan tes (kalau gagal)
@@ -76,7 +76,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - run: npm install --no-audit --no-fund   # V3: plugin scanner baru, package-lock belum diperbarui
+      - run: npm ci --no-audit --no-fund
 
       - name: Cek config.js
         run: |
@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Buang file demo dari aplikasi
-        run: rm -f www/demo.html www/js/demo.js
+        run: rm -f www/demo.html www/js/demo.js www/js/demo-config.js
 
       - name: Salin web ke proyek Android
         run: npx cap sync android

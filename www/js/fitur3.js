@@ -111,7 +111,7 @@ function modules3(c) {
       m.querySelector('#x').onclick = () => m.remove();
       m.querySelector('#ok').onclick = async () => {
         const nama = m.querySelector('#nm').value.trim(), email = m.querySelector('#em').value.trim().toLowerCase(), password = m.querySelector('#pw').value, v = ed.get();
-        if (!nama || !email) return toast('Nama dan email wajib diisi'); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Format email tidak valid'); if (password.length < 6) return toast('Password minimal 6 karakter');
+        if (!nama || !email) return toast('Nama dan email wajib diisi'); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Format email tidak valid'); if (password.length < 8) return toast('Password minimal 8 karakter');
         const b = m.querySelector('#ok'); b.disabled = true;
         try {
           // Klien terpisah supaya sesi yang sedang login tidak berganti jadi akun baru.

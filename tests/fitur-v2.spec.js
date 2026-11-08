@@ -162,8 +162,8 @@ test.describe('Akun dan hak akses', () => {
 
   test('tambah akun baru langsung aktif dengan izin yang dipilih; email kembar ditolak; validasi input', async ({ page }) => {
     await masuk(page); await tab(page, 'akun'); await page.locator('#au').click();
-    await page.locator('#nm').fill('Dewi'); await page.locator('#em').fill('dewi@toko.com'); await page.locator('#pw').fill('123'); await page.locator('.ov #ok').click();
-    await expect(page.locator('#toast')).toContainText('minimal 6');
+    await page.locator('#nm').fill('Dewi'); await page.locator('#em').fill('dewi@toko.com'); await page.locator('#pw').fill('1234567'); await page.locator('.ov #ok').click();
+    await expect(page.locator('#toast')).toContainText('minimal 8');
     await page.locator('#ae-role').selectOption('gudang'); await page.locator('#pw').fill('rahasia1'); await page.locator('.ov #ok').click();
     await expect(page.locator('#ul .card')).toHaveCount(5); const dewi = page.locator('#ul .card', { hasText: 'Dewi' }); await expect(dewi).toContainText('Aktif'); await expect(dewi).toContainText('Petugas Stok');
     await page.locator('#au').click(); await page.locator('#nm').fill('Dewi 2'); await page.locator('#em').fill('Dewi@Toko.com'); await page.locator('#pw').fill('rahasia1'); await page.locator('.ov #ok').click();
@@ -181,7 +181,7 @@ test.describe('Akun dan hak akses', () => {
   test('petugas stok (gudang): tidak ada Kasir/Transaksi/Laporan, boleh tambah & koreksi stok, tidak melihat modal/laba', async ({ page }) => {
     await masuk(page, 'gudang');
     for (const t of ['kasir', 'transaksi', 'laporan', 'hpp', 'akun', 'pengaturan']) await expect(page.locator(`nav button[data-t="${t}"]`)).toHaveCount(0);
-    await tab(page, 'dashboard'); await expect(page.getByText('Total Penjualan')).toBeVisible(); await expect(page.getByText('Modal Barang Terjual')).toHaveCount(0); await expect(page.getByText('Laba Kotor', { exact: true })).toHaveCount(0);
+    await tab(page, 'dashboard'); await expect(page.getByText('Status stok')).toBeVisible(); await expect(page.getByText('Total Penjualan')).toHaveCount(0); await expect(page.getByText('Modal Barang Terjual')).toHaveCount(0);   // tanpa izin penjualan: tidak ada omzet await expect(page.getByText('Laba Kotor', { exact: true })).toHaveCount(0);
     await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1);
     await expect(page.locator('[data-act="edit"]')).toHaveCount(0); await expect(page.locator('#list')).not.toContainText('Modal');
     await page.locator('[data-act="stock"]').click(); await page.locator('#in').fill('10'); await page.locator('.ov #ok').click(); await expect(page.locator('#list')).toContainText('Sisa 70');

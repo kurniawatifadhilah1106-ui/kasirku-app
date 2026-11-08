@@ -1,26 +1,10 @@
+-- KASIRKU V3 - SETUP LENGKAP untuk project Supabase BARU/KOSONG.
+-- Dihasilkan otomatis oleh scripts/buat-setup-sql.sh. Jangan diedit; ubah file sumber lalu jalankan skrip itu.
+-- Jangan dijalankan pada database yang sudah berisi data (bukan skrip upgrade).
+
 -- =====================================================================
--- KASIRKU V3 - FULL SUPABASE SETUP
--- Dibuat dari lima file SQL pada kasirku-app-v3-perbaikan.zip
--- Urutan: schema -> v2 -> v3 tahap 1 -> v3 tahap 2 -> patch perbaikan
---
--- PENTING:
--- 1. Jalankan hanya pada project Supabase BARU/kosong atau database salinan.
--- 2. Backup database sebelum menjalankan pada project yang sudah berisi data.
--- 3. Jalankan seluruh file ini sekali dari Supabase Dashboard > SQL Editor.
--- 4. Jika terjadi error, hentikan dan simpan pesan error; jangan lanjutkan
---    dengan mengeksekusi potongan secara acak.
--- 5. File ini menggabungkan migrasi; bukan jaminan aman dijalankan berulang
---    pada database produksi yang sudah memiliki data.
--- 6. Pembuatan user Auth/admin awal dan pengaturan URL/key aplikasi tetap
---    dilakukan terpisah melalui Dashboard/config aplikasi.
+-- SUMBER: docs/schema_kasir_terpadu.sql
 -- =====================================================================
-
-
-
---
--- >>> BAGIAN 1/5: schema_kasir_terpadu.sql
--- >>> Mulai bagian 1
---
 -- =====================================================================
 -- KasirKu - Unified Schema (Skema Terpadu)
 -- Menggabungkan Base Schema, Patch 01, dan Patch 02 menjadi satu skema utuh.
@@ -628,13 +612,9 @@ revoke execute on function public.report_summary(date, date) from public, anon;
 revoke execute on function public.report_top_products(date, date, integer) from public, anon;
 revoke execute on function public.report_top_categories(date, date) from public, anon;
 
--- <<< Akhir bagian 1: schema_kasir_terpadu.sql
-
-
---
--- >>> BAGIAN 2/5: migrasi_v2.sql
--- >>> Mulai bagian 2
---
+-- =====================================================================
+-- SUMBER: docs/migrasi_v2.sql
+-- =====================================================================
 -- =====================================================================
 -- KasirKu - Migrasi v2
 -- QRIS & rekening transfer, ukuran kertas struk, kelola akun (aktif/role),
@@ -833,13 +813,9 @@ grant execute on function public.terapkan_hpp(bigint) to authenticated;
 revoke execute on function public.hpp_hitung(bigint)   from public, anon;
 revoke execute on function public.terapkan_hpp(bigint) from public, anon;
 
--- <<< Akhir bagian 2: migrasi_v2.sql
-
-
---
--- >>> BAGIAN 3/5: migrasi_v3.sql
--- >>> Mulai bagian 3
---
+-- =====================================================================
+-- SUMBER: docs/migrasi_v3.sql
+-- =====================================================================
 -- =====================================================================
 -- KasirKu V3 - MIGRASI TAHAP 1  (aman dijalankan ulang)
 -- Jalankan SETELAH migrasi_v2.sql, di Supabase > SQL Editor.
@@ -1313,13 +1289,9 @@ commit;
 --   penutupan penuh perlu RLS/izin kolom setelah sistem permission jadi.
 -- =====================================================================
 
--- <<< Akhir bagian 3: migrasi_v3.sql
-
-
---
--- >>> BAGIAN 4/5: migrasi_v3_tahap2.sql
--- >>> Mulai bagian 4
---
+-- =====================================================================
+-- SUMBER: docs/migrasi_v3_tahap2.sql
+-- =====================================================================
 -- =====================================================================
 -- KasirKu V3 - MIGRASI TAHAP 2  (aman dijalankan ulang)
 -- Jalankan SETELAH migrasi_v2.sql dan migrasi_v3.sql.
@@ -2207,13 +2179,9 @@ revoke execute on function public.report_rows(text, date, date, bigint, bigint, 
 
 commit;
 
--- <<< Akhir bagian 4: migrasi_v3_tahap2.sql
-
-
---
--- >>> BAGIAN 5/5: migrasi_v3_perbaikan.sql
--- >>> Mulai bagian 5
---
+-- =====================================================================
+-- SUMBER: docs/migrasi_v3_perbaikan.sql
+-- =====================================================================
 -- =====================================================================
 -- KasirKu V3 - MIGRASI PERBAIKAN  (aman dijalankan ulang)
 -- Jalankan SETELAH migrasi_v2.sql, migrasi_v3.sql, dan migrasi_v3_tahap2.sql.
@@ -2690,7 +2658,7 @@ begin
     select t.id into v_trx_id from public.transactions t where t.client_id = p_client_id and t.user_id = v_user;
     if found then return v_trx_id; end if;
   end if;
-  select s.id into v_shift_id from public.shifts s where s.waktu_tutup is null;
+  select s.id into v_shift_id from public.shifts s where s.waktu_tutup is null order by s.id desc limit 1 for update;   -- serialkan dengan tutup shift
   if v_shift_id is null then raise exception 'Toko belum dibuka. Buka shift terlebih dahulu'; end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'Keranjang kosong'; end if;
 
@@ -2700,7 +2668,8 @@ begin
     values (v_user, 0, 0, 0, p_metode, v_shift_id, p_client_id) returning id into v_trx_id;
   exception when unique_violation then
     if p_client_id is null then raise; end if;
-    select t.id into v_trx_id from public.transactions t where t.client_id = p_client_id;
+    select t.id into v_trx_id from public.transactions t where t.client_id = p_client_id and t.user_id = v_user;
+    if v_trx_id is null then raise exception 'client_id sudah digunakan oleh transaksi pengguna lain'; end if;   -- tidak membocorkan ID milik orang lain
     return v_trx_id;
   end;
   v_kode := 'TRK-' || lpad(v_trx_id::text, 5, '0');
@@ -2870,6 +2839,242 @@ begin
 end;
 $$;
 
+-- laporan ringkas: dibatasi per pegawai kecuali punya transaksi.semua; periode divalidasi (maks 366 hari)
+create or replace function public.report_summary(p_dari date, p_sampai date)
+returns table (jumlah_transaksi bigint, total_omzet numeric, laba_bersih numeric,
+               produk_terjual bigint, rata_rata_transaksi numeric, margin_persen numeric)
+language plpgsql stable security definer
+set search_path = pg_catalog, public, auth, pg_temp as $$
+declare v_m boolean := public.has_perm('modal.lihat');
+begin
+  if auth.uid() is null then raise exception 'Belum login'; end if;
+  if not public.has_perm('laporan.lihat') then raise exception 'Tidak punya izin melihat laporan'; end if;
+  if p_dari is null or p_sampai is null or p_dari > p_sampai or p_sampai - p_dari > 366 then
+    raise exception 'Periode laporan tidak valid (maksimal 366 hari)';
+  end if;
+  return query
+  with a as (
+    select count(distinct t.id) as trx,
+           coalesce(sum(i.subtotal), 0) as omzet,
+           coalesce(sum(i.subtotal - i.harga_beli * i.jumlah), 0) as laba,
+           coalesce(sum(i.jumlah), 0) as qty
+    from public.transactions t
+    join public.transaction_items i on i.transaction_id = t.id
+    where t.status = 'selesai'
+      and (t.created_at at time zone 'Asia/Jakarta')::date between p_dari and p_sampai
+      and (public.has_perm('transaksi.semua') or t.user_id = auth.uid())
+  )
+  select a.trx, a.omzet, case when v_m then a.laba end, a.qty::bigint,
+         case when a.trx = 0 then 0 else round(a.omzet / a.trx, 0) end,
+         case when v_m then (case when a.omzet = 0 then 0 else round(a.laba / a.omzet * 100, 1) end) end
+  from a;
+end;
+$$;
+
+create or replace function public.report_daily(p_dari date, p_sampai date)
+returns table (tanggal date, jumlah_transaksi bigint, total_penjualan numeric)
+language plpgsql stable security definer
+set search_path = pg_catalog, public, auth, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Belum login'; end if;
+  if not public.has_perm('laporan.lihat') then raise exception 'Tidak punya izin melihat laporan'; end if;
+  if p_dari is null or p_sampai is null or p_dari > p_sampai or p_sampai - p_dari > 366 then
+    raise exception 'Periode laporan tidak valid (maksimal 366 hari)';
+  end if;
+  return query
+  select d::date, coalesce(x.trx, 0), coalesce(x.omzet, 0)
+  from generate_series(p_dari, p_sampai, interval '1 day') as d
+  left join (
+    select (t.created_at at time zone 'Asia/Jakarta')::date as tgl,
+           count(*) as trx, sum(t.total) as omzet
+    from public.transactions t
+    where t.status = 'selesai'
+      and (public.has_perm('transaksi.semua') or t.user_id = auth.uid())
+    group by 1
+  ) x on x.tgl = d::date
+  order by 1;
+end;
+$$;
+
+create or replace function public.report_top_products(p_dari date, p_sampai date, p_limit integer default 5)
+returns table (product_id bigint, nama_produk text, nama_kategori text,
+               total_terjual bigint, total_penjualan numeric)
+language plpgsql stable security definer
+set search_path = pg_catalog, public, auth, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Belum login'; end if;
+  if not public.has_perm('laporan.lihat') then raise exception 'Tidak punya izin melihat laporan'; end if;
+  if p_dari is null or p_sampai is null or p_dari > p_sampai or p_sampai - p_dari > 366 then
+    raise exception 'Periode laporan tidak valid (maksimal 366 hari)';
+  end if;
+  if p_limit is null or p_limit < 1 or p_limit > 100 then raise exception 'Batas hasil tidak valid'; end if;
+  return query
+  select i.product_id, max(i.nama_produk), coalesce(c.nama, 'Lain-lain'),
+         sum(i.jumlah)::bigint, sum(i.subtotal)
+  from public.transaction_items i
+  join public.transactions t on t.id = i.transaction_id
+  join public.products p on p.id = i.product_id
+  left join public.categories c on c.id = p.category_id
+  where t.status = 'selesai'
+    and (t.created_at at time zone 'Asia/Jakarta')::date between p_dari and p_sampai
+    and (public.has_perm('transaksi.semua') or t.user_id = auth.uid())
+  group by i.product_id, coalesce(c.nama, 'Lain-lain')
+  order by sum(i.jumlah) desc
+  limit p_limit;
+end;
+$$;
+
+create or replace function public.report_top_categories(p_dari date, p_sampai date)
+returns table (kategori text, total_omzet numeric, persen numeric)
+language plpgsql stable security definer
+set search_path = pg_catalog, public, auth, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'Belum login'; end if;
+  if not public.has_perm('laporan.lihat') then raise exception 'Tidak punya izin melihat laporan'; end if;
+  if p_dari is null or p_sampai is null or p_dari > p_sampai or p_sampai - p_dari > 366 then
+    raise exception 'Periode laporan tidak valid (maksimal 366 hari)';
+  end if;
+  return query
+  select coalesce(c.nama, 'Lain-lain'), sum(i.subtotal),
+         round(sum(i.subtotal) * 100 / nullif(sum(sum(i.subtotal)) over (), 0), 1)
+  from public.transaction_items i
+  join public.transactions t on t.id = i.transaction_id
+  join public.products p on p.id = i.product_id
+  left join public.categories c on c.id = p.category_id
+  where t.status = 'selesai'
+    and (t.created_at at time zone 'Asia/Jakarta')::date between p_dari and p_sampai
+    and (public.has_perm('transaksi.semua') or t.user_id = auth.uid())
+  group by coalesce(c.nama, 'Lain-lain')
+  order by sum(i.subtotal) desc;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 10. PENGUATAN KEAMANAN
+-- ---------------------------------------------------------------------
+-- akun nonaktif kehilangan akses SAAT ITU JUGA (diperiksa di setiap permintaan, bukan hanya saat login)
+create or replace function public.is_active_user()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and aktif);
+$$;
+grant execute on function public.is_active_user() to authenticated;
+revoke execute on function public.is_active_user() from public, anon;
+
+drop policy if exists store_settings_select on public.store_settings;
+create policy store_settings_select on public.store_settings for select to authenticated using (public.is_active_user());
+drop policy if exists categories_select on public.categories;
+create policy categories_select on public.categories for select to authenticated using (public.is_active_user());
+drop policy if exists shifts_select on public.shifts;   -- kasir: shift miliknya + shift yang sedang berjalan (perlu untuk bekerja); semua shift hanya untuk transaksi.semua/laporan.lihat
+create policy shifts_select on public.shifts for select to authenticated
+  using (public.is_active_user() and (
+    public.has_perm('transaksi.semua') or public.has_perm('laporan.lihat')
+    or ((public.has_perm('transaksi.buat') or public.has_perm('transaksi.lihat')) and (user_id = auth.uid() or waktu_tutup is null))));
+
+create or replace function public.guard_products()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('kasirku.bypass_guard', true) = '1' or auth.uid() is null then return new; end if;
+  if tg_op = 'UPDATE' and new.stok is distinct from old.stok then   -- berlaku juga untuk admin: stok wajib lewat fungsi yang mencatat pergerakan
+    raise exception 'Stok hanya bisa diubah lewat Tambah Stok / Sesuaikan Stok / Produksi / transaksi';
+  end if;
+  if public.is_admin() then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.harga_beli <> 0 and not public.has_perm('modal.lihat') then raise exception 'Tidak punya izin mengisi harga modal'; end if;
+    new.is_rakitan := false;
+    return new;
+  end if;
+  if new.stok is distinct from old.stok then raise exception 'Stok hanya bisa diubah lewat Tambah Stok / Sesuaikan Stok'; end if;
+  if new.is_rakitan is distinct from old.is_rakitan then raise exception 'Status rakitan diatur dari menu HPP'; end if;
+  if new.harga_jual is distinct from old.harga_jual and not (public.has_perm('harga.ubah_jual') or public.has_perm('barang.edit')) then
+    raise exception 'Tidak punya izin mengubah harga jual'; end if;
+  if new.harga_beli is distinct from old.harga_beli and not (public.has_perm('modal.lihat') and (public.has_perm('barang.edit') or public.has_perm('hpp.edit'))) then
+    raise exception 'Tidak punya izin mengubah harga modal'; end if;
+  if new.aktif is distinct from old.aktif then
+    if new.aktif and not public.has_perm('barang.edit') then raise exception 'Tidak punya izin mengaktifkan barang'; end if;
+    if not new.aktif and not public.has_perm('barang.hapus') then raise exception 'Tidak punya izin menonaktifkan barang'; end if;
+  end if;
+  if (new.nama, new.barcode, new.sku, new.gambar_url, new.satuan, new.category_id, new.stok_minimum)
+     is distinct from (old.nama, old.barcode, old.sku, old.gambar_url, old.satuan, old.category_id, old.stok_minimum)
+     and not public.has_perm('barang.edit') then
+    raise exception 'Tidak punya izin mengubah data barang';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.dashboard_today()
+returns table (penjualan_hari_ini numeric, penjualan_kemarin numeric, persen_vs_kemarin numeric,
+               jumlah_transaksi bigint, produk_keluar bigint, jenis_item bigint,
+               estimasi_laba numeric, margin_persen numeric, modal_terjual numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare v_today date := (now() at time zone 'Asia/Jakarta')::date; v_m boolean := public.has_perm('modal.lihat');
+  v_all boolean := public.has_perm('transaksi.semua');
+  v_can boolean := public.has_perm('transaksi.lihat') or public.has_perm('transaksi.buat') or public.has_perm('laporan.lihat');
+begin
+  if auth.uid() is null then raise exception 'Belum login'; end if;
+  if not (v_all or v_can) then   -- tanpa izin penjualan (mis. Petugas Stok, akun nonaktif): tidak ada angka omzet sama sekali
+    return query select 0::numeric, 0::numeric, null::numeric, 0::bigint, 0::bigint, 0::bigint, null::numeric, null::numeric, null::numeric;
+    return;
+  end if;
+  return query
+  with tx as (
+    select (t.created_at at time zone 'Asia/Jakarta')::date as tgl, t.id as trx_id, t.total as trx_total
+    from public.transactions t
+    where t.status = 'selesai' and (v_all or t.user_id = auth.uid()) and (t.created_at at time zone 'Asia/Jakarta')::date >= v_today - 1
+  ),
+  agg as (
+    select coalesce(sum(tx.trx_total) filter (where tx.tgl = v_today), 0) as hari_ini,
+           coalesce(sum(tx.trx_total) filter (where tx.tgl = v_today - 1), 0) as kemarin,
+           count(*) filter (where tx.tgl = v_today) as trx from tx
+  ),
+  it as (
+    select coalesce(sum(i.jumlah), 0) as qty, count(distinct i.product_id) as jenis,
+           coalesce(sum(i.harga_beli * i.jumlah), 0) as modal, coalesce(sum(i.subtotal - i.harga_beli * i.jumlah), 0) as laba
+    from public.transaction_items i join tx on tx.trx_id = i.transaction_id where tx.tgl = v_today
+  )
+  select agg.hari_ini, agg.kemarin,
+         case when agg.kemarin = 0 then null else round((agg.hari_ini - agg.kemarin) / agg.kemarin * 100, 1) end,
+         agg.trx, it.qty::bigint, it.jenis,
+         case when v_m then it.laba end,
+         case when v_m then (case when agg.hari_ini = 0 then 0 else round(it.laba / agg.hari_ini * 100, 1) end) end,
+         case when v_m then it.modal end
+  from agg, it;
+end;
+$$;
+
+-- audit log kebal diubah/dihapus, bahkan oleh pemilik tabel atau service_role (kecuali pemilik database sengaja mematikan trigger)
+create or replace function public.audit_log_immutable()
+returns trigger language plpgsql as $$
+begin
+  raise exception 'Audit log tidak boleh diubah atau dihapus';
+end;
+$$;
+drop trigger if exists trg_audit_log_immutable on public.audit_log;
+create trigger trg_audit_log_immutable before update or delete on public.audit_log for each row execute function public.audit_log_immutable();
+drop trigger if exists trg_audit_log_no_truncate on public.audit_log;
+create trigger trg_audit_log_no_truncate before truncate on public.audit_log for each statement execute function public.audit_log_immutable();
+
+-- lapis ke-2 di bawah RLS: hak tulis ke tabel sensitif dicabut dari API (semua penulisan lewat fungsi bercatatan)
+revoke insert, update, delete, truncate on public.transactions, public.transaction_items, public.stock_movements,
+  public.shifts, public.bahan_movements, public.audit_log, public.profiles from anon, authenticated;
+revoke truncate on all tables in schema public from anon, authenticated;
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+revoke execute on all functions in schema public from public, anon;
+alter default privileges in schema public revoke all on tables from anon;
+alter default privileges in schema public revoke all on sequences from anon;
+alter default privileges in schema public revoke execute on functions from public, anon;
+
+-- tidak ada yang boleh membuat objek di schema public lewat API (mencegah pembajakan nama fungsi/tabel)
+revoke create on schema public from public, anon, authenticated;
+
+-- foto produk: hanya gambar (tanpa SVG yang bisa memuat skrip), maksimal 2 MB
+do $$ begin
+  update storage.buckets set file_size_limit = 2097152, allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'] where id = 'product-images';
+exception when undefined_column then
+  raise notice 'Versi Supabase ini belum mendukung batas ukuran/tipe bucket; atur manual di Storage > product-images';
+end $$;
+
 -- ---------------------------------------------------------------------
 -- 9. HAK EKSEKUSI
 -- ---------------------------------------------------------------------
@@ -2889,6 +3094,12 @@ revoke execute on function public.atur_mode_rakitan(bigint, text)        from pu
 revoke execute on function public.tracks_stock(bigint)                   from public, anon;
 revoke execute on function public.perm_deps()                            from public, anon;
 
-commit;
+-- search_path fungsi SECURITY DEFINER: pg_catalog dulu, schema sementara (pg_temp) paling akhir -> tidak bisa dibayangi objek tiruan
+do $$ declare r record; begin
+  for r in select p.oid::regprocedure as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.prosecdef and p.prokind = 'f' loop
+    execute format('alter function %s set search_path = pg_catalog, public, pg_temp', r.fn);
+  end loop;
+end $$;
 
--- <<< Akhir bagian 5: migrasi_v3_perbaikan.sql
+commit;

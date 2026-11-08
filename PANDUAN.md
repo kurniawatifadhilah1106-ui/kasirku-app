@@ -13,23 +13,37 @@ Semua build dilakukan di **GitHub** (gratis untuk pemakaian ringan). Kamu **tida
 | `www/js/barcode.js` | Barcode batang EAN-13/Code128, label PDF dan label thermal. |
 | `www/js/modul.js` | Pengaturan (QRIS, rekening, kertas, printer), Akun, HPP, pemilih printer. |
 | `android/.../BtPrinterPlugin.java` | Plugin printer Bluetooth (SPP) untuk Android. |
-| `docs/migrasi_v2.sql` | **Migrasi database v2 (wajib dijalankan sekali).** |
+| `docs/KASIRKU_V3_FULL_SETUP.sql` | **Setup database lengkap untuk project Supabase BARU/KOSONG.** Database lama: jalankan `migrasi_*.sql` berurutan (lihat `docs/CATATAN_V3.md`). |
+| `docs/KEAMANAN.md`, `docs/BACKUP_PEMULIHAN.md` | Status keamanan per risiko dan cara backup/pulihkan. |
 | `android/` | Proyek Android hasil Capacitor (sudah disiapkan, jarang perlu disentuh). |
 | `tests/` | Tes otomatis "black-box" (Playwright), 44 skenario. |
 | `.github/workflows/` | Robot GitHub: `build-android.yml` (pilih output), `tes.yml`, `buat-keystore.yml`. |
 | `resources/` | Sumber ikon dan splash (oranye, tas belanja "K"). |
-| `docs/` | `schema_kasir_terpadu.sql` dan README web lama. |
+| `docs/` | SQL setup/migrasi, catatan V3, QA, keamanan, backup. |
 
 ---
 
 ---
 
-## Update v2: langkah WAJIB sebelum build
+## Setup database (WAJIB sebelum build)
+
+**Project Supabase baru/kosong:** SQL Editor → New query → tempel seluruh `docs/KASIRKU_V3_FULL_SETUP.sql` → Run (sekali). Lalu buat user di Authentication → Users dan jadikan admin pertama:
+```sql
+update public.profiles set role = 'admin', perms = '{}', aktif = true
+where id = (select id from auth.users where email = 'EMAIL_ADMIN_KAMU');
+```
+(`aktif = true` wajib: akun baru selalu mulai nonaktif, termasuk admin pertama.)
+
+**Database lama yang sudah berisi data:** backup dulu (lihat `docs/BACKUP_PEMULIHAN.md`), lalu jalankan berurutan yang belum pernah dijalankan: `migrasi_v2.sql`, `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, `migrasi_v3_perbaikan.sql`. Jangan jalankan file setup lengkap di database yang sudah berisi data.
+
+Setelah itu isi `www/config.js` (Project URL + anon/publishable key; **jangan** service_role). Atur juga Supabase Auth sesuai `docs/KEAMANAN.md` (rate limit, CAPTCHA, leaked password protection).
+
+## Catatan versi v2 (QRIS, rekening, printer, HPP, akun)
 
 Versi ini menambah QRIS dan rekening transfer, halaman pembayaran berdetail, cetak struk ke printer Bluetooth, HPP, kelola akun, barcode batang, dan mode full online.
 
-### 1. Jalankan migrasi database (sekali saja)
-Buka Supabase → **SQL Editor → New query**, tempel isi `docs/migrasi_v2.sql`, lalu **Run**. Aman dijalankan ulang. Isinya:
+### 1. Isi migrasi v2 (sudah termasuk di setup di atas)
+Isinya:
 - kolom QRIS, rekening, ukuran kertas, dan teks bawah struk di pengaturan toko;
 - status **aktif/nonaktif** akun, dan pengaman supaya admin terakhir tidak bisa dinonaktifkan;
 - tabel HPP (bahan, rakitan, item rakitan) yang **hanya bisa diakses admin**.
