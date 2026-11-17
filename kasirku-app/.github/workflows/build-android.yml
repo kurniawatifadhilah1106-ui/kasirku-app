@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Buang file demo dari aplikasi
-        run: rm -f www/demo.html www/web-demo.html www/js/demo.js www/js/demo-config.js
+        run: rm -f www/demo.html www/demo-lama.html www/web-demo.html www/js/demo.js www/js/demo-config.js
 
       - name: Salin web ke proyek Android
         run: npx cap sync android

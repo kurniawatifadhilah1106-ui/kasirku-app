@@ -2,7 +2,7 @@
 const { expect } = require('@playwright/test');
 
 async function masuk(page, role = '') {
-  await page.goto('/demo.html' + (role ? `?role=${role}` : ''));
+  await page.goto('/demo-lama.html' + (role ? `?role=${role}` : ''));
   await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); // splash ~1 detik
 }
 const tab = (page, nama) => page.locator(`nav button[data-t="${nama}"]`).click();

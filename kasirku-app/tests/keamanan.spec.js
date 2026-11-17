@@ -9,7 +9,7 @@ const db = (page, fn, arg) => page.evaluate(({ fn, arg }) => new Function('d', '
 async function buka(page, qs = '') {
   await page.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
   page.on('dialog', d => { throw new Error('dialog tidak terduga (XSS?): ' + d.message()); });
-  await page.goto('/demo.html?seed=produksi' + qs); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 });
+  await page.goto('/demo-lama.html?seed=produksi' + qs); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 });
 }
 
 test.describe('XSS & CSP', () => {

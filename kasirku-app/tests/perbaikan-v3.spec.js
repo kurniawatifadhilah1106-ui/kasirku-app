@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 const { tab, bukaToko, tambah } = require('./helpers');
 
 async function buka(page, qs = '') {
-  await page.goto('/demo.html?seed=produksi' + qs);
+  await page.goto('/demo-lama.html?seed=produksi' + qs);
   await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 });
 }
 // Panggil "database" demo dari dalam halaman (untuk menyiapkan & memeriksa data)

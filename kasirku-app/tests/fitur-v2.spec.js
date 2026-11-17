@@ -188,7 +188,7 @@ test.describe('Akun dan hak akses', () => {
   });
 
   test('akun custom hanya dengan izin "Ubah harga jual": bisa ubah harga, tidak bisa edit data lain', async ({ page }) => {
-    await page.goto('/demo.html?role=custom&perms=barang.lihat,harga.ubah_jual'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 });
+    await page.goto('/demo-lama.html?role=custom&perms=barang.lihat,harga.ubah_jual'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 });
     await tab(page, 'barang'); await page.locator('#q').fill('Teh Botol'); await expect(page.locator('#list .card')).toHaveCount(1);
     await expect(page.locator('[data-act="edit"]')).toHaveCount(0); await page.locator('[data-act="harga"]').click();
     await page.locator('#hj').fill('5500'); await page.locator('.ov #ok').click(); await expect(page.locator('#toast')).toContainText('Harga jual diperbarui'); await expect(page.locator('#list')).toContainText('Rp5.500');
@@ -251,7 +251,7 @@ test.describe('Laporan custom A4', () => {
   });
 
   test('laporan tanpa izin modal: kolom laba/modal tidak tersedia; tanpa izin unduh: hanya pratinjau', async ({ page }) => {
-    await page.goto('/demo.html?role=custom&perms=laporan.lihat,barang.lihat,transaksi.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'laporan');
+    await page.goto('/demo-lama.html?role=custom&perms=laporan.lihat,barang.lihat,transaksi.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'laporan');
     await page.locator('[data-j="produk"]').click(); await expect(page.locator('input[data-c="laba"]')).toHaveCount(0); await expect(page.locator('input[data-c="modal"]')).toHaveCount(0);
     await expect(page.locator('#pdf')).toHaveCount(0); await expect(page.locator('#csv')).toHaveCount(0); await expect(page.locator('#main')).toContainText('hanya bisa melihat pratinjau');
     await page.locator('#pv').click(); await expect(page.locator('#rep')).toBeVisible();
@@ -263,7 +263,7 @@ test.describe('Laporan custom A4', () => {
   });
 
   test('Pengaturan: akun tanpa izin edit hanya bisa melihat', async ({ page }) => {
-    await page.goto('/demo.html?role=custom&perms=toko.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'pengaturan');
+    await page.goto('/demo-lama.html?role=custom&perms=toko.lihat'); await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'pengaturan');
     await expect(page.locator('#main')).toContainText('hanya bisa melihat pengaturan'); await expect(page.locator('#sv')).toBeHidden(); await expect(page.locator('#n')).toBeDisabled();
   });
 });
@@ -438,7 +438,7 @@ test.describe('Mode full online', () => {
   });
 
   test('profil tidak menampilkan antrean offline & splash menyebut mode online', async ({ page }) => {
-    await page.goto('/demo.html'); await expect(page.locator('#sp')).toHaveText('Mode Online');
+    await page.goto('/demo-lama.html'); await expect(page.locator('#sp')).toHaveText('Mode Online');
     await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); await tab(page, 'profil');
     await expect(page.locator('#main')).not.toContainText('offline menunggu'); await expect(page.locator('#sy')).toHaveCount(0);
   });

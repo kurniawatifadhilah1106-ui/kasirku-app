@@ -117,8 +117,7 @@ Butuh [Node.js](https://nodejs.org) 22 ke atas.
 
 ```bash
 npm install
-npm run serve        # buka http://localhost:4173/demo.html (data contoh)
-                     # tampilan baru dengan data contoh: http://localhost:4173/web-demo.html
+npm run serve        # buka http://localhost:4173/demo.html (data contoh, tampilan baru)
 npx playwright install chromium
 npm test             # jalankan 44 tes otomatis
 ```
@@ -209,8 +208,8 @@ Tips menjaga kompatibilitas: jangan mengubah nama kolom/RPC Supabase secara dras
 - **Tombol Back Android**: menutup popup, lalu tab Kasir, lalu keluar.
 - **Izin kamera** ditambahkan di `AndroidManifest.xml` untuk scan barcode dan foto barang.
 - **Layar penuh Android 15+**: ditangani otomatis oleh Capacitor 8 (`SystemBars`), tidak perlu CSS tambahan.
-- **File demo** (`demo.html`, `web-demo.html`, `demo.js`) otomatis dibuang dari APK oleh workflow.
-- **Tampilan baru** (menu bawah di HP, sidebar di layar lebar, tema oranye-kuning) dipasang lewat `www/web.css` dan `www/js/web-shell.js`, dimuat setelah file lama oleh `index.html` dan `web-demo.html`. `demo.html` sengaja dibiarkan bertampilan lama karena dipakai 44 tes otomatis. Untuk kembali ke tampilan lama, hapus dua baris yang memuat file itu dari `index.html`.
+- **File demo** (`demo.html`, `demo-lama.html`, `web-demo.html`, `demo.js`) otomatis dibuang dari APK oleh workflow.
+- **Tampilan baru** (menu bawah di HP, sidebar di layar lebar, tema oranye-kuning) dipasang lewat `www/web.css` dan `www/js/web-shell.js`, dimuat setelah file lama oleh `index.html` dan `web-demo.html`. `demo-lama.html` adalah salinan demo bertampilan lama yang dipakai 44 tes otomatis. Untuk kembali ke tampilan lama, hapus dua baris yang memuat file itu dari `index.html` dan `demo.html`.
 - **Ikon dan splash** baru. Untuk mengganti, timpa file di `resources/` lalu jalankan `npx capacitor-assets generate --android`.
 
 ## Batasan yang perlu kamu tahu

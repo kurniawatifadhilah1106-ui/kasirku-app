@@ -18,7 +18,7 @@ module.exports = defineConfig({
   },
   webServer: {
     command: 'npx serve www -l 4173 --config ../serve.json --no-clipboard',
-    url: 'http://localhost:4173/demo.html',
+    url: 'http://localhost:4173/demo-lama.html',
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },
