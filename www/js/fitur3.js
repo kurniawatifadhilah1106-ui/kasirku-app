@@ -5,6 +5,8 @@ function modules3(c) {
   const KP = window.KasirPrint;
   const MIG = e => (e && (e.code === '42P01' || e.code === '42703' || e.code === 'PGRST202' || /does not exist|schema cache|Could not find/i.test(e.message || '')))
     ? 'Database belum dimigrasi. Jalankan docs/migrasi_v3_tahap2.sql lalu docs/migrasi_v3_perbaikan.sql di Supabase (SQL Editor).' : (e && e.message) || friendly(e);
+  const MIGA = e => (e && (e.code === 'PGRST202' || /Could not find|schema cache|does not exist/i.test(e.message || '')))
+    ? 'Jalankan docs/migrasi_v3_akun_admin.sql di Supabase (SQL Editor) dulu.' : (e && e.message) || friendly(e);
   const fmtN = n => (Math.round(num(n) * 100) / 100).toLocaleString('id-ID');
 
   // =====================================================================
@@ -74,25 +76,58 @@ function modules3(c) {
     if (!can('akun.lihat')) { el.innerHTML = '<p class="empty">Kamu tidak punya izin melihat akun.</p>'; return; }
     el.innerHTML = '<p class="empty">Memuat…</p>';
     const { data, error } = await db.from('profiles').select('*').order('nama'); if (error) return toast(MIG(error));
+    const st = {}; { const r = await db.rpc('admin_status_akun'); if (!r.error && Array.isArray(r.data)) r.data.forEach(x => st[x.user_id] = x); }
+    const hasAdm = Object.keys(st).length > 0;
     const me = getMe(), hasPerms = data.length && 'perms' in data[0], isAdm = me.role === 'admin';
     const izinText = u => u.role === 'admin' ? 'Semua izin' : `${(u.perms || []).length} izin`;
     el.innerHTML = `${hasPerms ? '' : '<div class="warn">Database belum dimigrasi. Jalankan <b>docs/migrasi_v3_tahap2.sql</b> agar hak akses custom tersedia.</div>'}
+      ${hasPerms && !hasAdm && (can('akun.edit') || can('akun.hapus')) ? '<div class="warn">Ganti password, ubah email, konfirmasi email, dan hapus akun butuh <b>docs/migrasi_v3_akun_admin.sql</b>. Jalankan di Supabase (SQL Editor).</div>' : ''}
       <div class="row" style="align-items:center"><b>Akun pengguna (${data.length})</b>${can('akun.tambah') && hasPerms ? '<button class="btn" id="au" style="flex:0 0 auto">+ Tambah akun</button>' : ''}</div>
       <p class="mut">Hak akses ditentukan per akun dan bisa diubah kapan saja. Akun nonaktif tidak bisa masuk. Kamu tidak bisa mengubah hak aksesmu sendiri.</p>
       <div id="ul">${data.map(u => { const self = u.id === me.id, on = u.aktif !== false, editable = !self && (isAdm || u.role !== 'admin');
-        return `<div class="card" style="display:block"><div style="display:flex;gap:10px;align-items:center"><div class="ph">👤</div><div class="grow"><b>${esc(u.nama)}</b>${self ? ' <span class="mut">(kamu)</span>' : ''}<div class="mut">${esc(u.email || '-')}</div></div><span class="st ${on ? 'aman' : 'habis'}">${on ? 'Aktif' : 'Nonaktif'}</span></div>
+        return `<div class="card" style="display:block"><div style="display:flex;gap:10px;align-items:center"><div class="ph">👤</div><div class="grow"><b>${esc(u.nama)}</b>${self ? ' <span class="mut">(kamu)</span>' : ''}<div class="mut">${esc(u.email || '-')}</div>${hasAdm && st[u.id] && !st[u.id].terkonfirmasi ? '<div class="mut" style="color:var(--r)">⚠ Email belum dikonfirmasi, belum bisa masuk</div>' : ''}</div><span class="st ${on ? 'aman' : 'habis'}">${on ? 'Aktif' : 'Nonaktif'}</span></div>
           <div class="mut" style="margin:6px 0">Peran: <b>${esc(ROLE_LBL[u.role] || u.role)}</b> · ${izinText(u)}</div>
           ${[editable && can('akun.edit') && hasPerms ? `<button class="btn ghost sm" data-act="akses" data-id="${u.id}">Atur akses</button>` : '',
              editable && can('akun.edit') ? `<button class="btn ghost sm" data-act="nama" data-id="${u.id}">Ubah nama</button>` : '',
-             editable && (on ? can('akun.hapus') : (can('akun.edit') || can('akun.tambah'))) && hasPerms ? `<button class="btn ghost sm" data-act="aktif" data-id="${u.id}" data-v="${on ? 0 : 1}">${on ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''].filter(Boolean).join(' ')}</div>`; }).join('')}</div>`;
+             editable && (on ? can('akun.hapus') : (can('akun.edit') || can('akun.tambah'))) && hasPerms ? `<button class="btn ghost sm" data-act="aktif" data-id="${u.id}" data-v="${on ? 0 : 1}">${on ? 'Nonaktifkan' : 'Aktifkan'}</button>` : '',
+             hasAdm && editable && st[u.id] && !st[u.id].terkonfirmasi && (can('akun.edit') || can('akun.tambah')) ? `<button class="btn ghost sm" data-act="konfirmasi" data-id="${u.id}">Konfirmasi email</button>` : '',
+             hasAdm && editable && (can('akun.edit') || can('akun.hapus')) ? `<button class="btn ghost sm" data-act="lain" data-id="${u.id}">Lainnya</button>` : ''].filter(Boolean).join(' ')}</div>`; }).join('')}</div>`;
 
     const call = async (u, role, perms, aktif, nama, msg) => {
       const { error: e } = await db.rpc('set_user_access', { p_user: u.id, p_role: role, p_perms: perms, p_aktif: aktif, p_nama: nama });
       if (e) { toast(MIG(e)); return false; } toast(msg); akun(); return true;
     };
+    const rpcAkun = async (fn, args, pesan) => { const { error: e } = await db.rpc(fn, args); if (e) { toast(MIGA(e)); return false; } toast(pesan); akun(); return true; };
+    const bukaKonfirmasi = u => { if (confirm(`Konfirmasi email ${u.email}? Setelah ini akun bisa langsung masuk tanpa menunggu email.`)) rpcAkun('admin_konfirmasi_akun', { p_user: u.id }, 'Email dikonfirmasi. Akun sudah bisa masuk'); };
+    const bukaPassword = u => {
+      const m = modal(`<h3>Ganti password</h3><b>${esc(u.nama)}</b><div class="mut">${esc(u.email || '-')}</div><label>Password baru (min. 8 karakter)</label><input id="np" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><p class="mut">Catat lalu berikan ke orangnya. Perangkat lain yang sedang masuk dengan akun ini akan keluar.</p><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      m.querySelector('#ok').onclick = async () => {
+        const p = m.querySelector('#np').value; if (p.length < 8) return toast('Password minimal 8 karakter');
+        const b = m.querySelector('#ok'); b.disabled = true; const { error: e } = await db.rpc('admin_atur_password', { p_user: u.id, p_password: p });
+        if (e) { toast(MIGA(e)); b.disabled = false; return; } m.remove(); toast('Password diganti. Berikan ke orangnya.');
+      };
+    };
+    const bukaEmail = u => {
+      const m = modal(`<h3>Ubah email</h3><b>${esc(u.nama)}</b><label>Email baru</label><input id="ne" type="email" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(u.email || '')}"><p class="mut">Email baru otomatis terkonfirmasi, jadi langsung bisa dipakai masuk.</p><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      m.querySelector('#ok').onclick = async () => {
+        const em = m.querySelector('#ne').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) return toast('Format email tidak valid');
+        const b = m.querySelector('#ok'); b.disabled = true; if (await rpcAkun('admin_ubah_email', { p_user: u.id, p_email: em }, 'Email diubah')) m.remove(); else b.disabled = false;
+      };
+    };
+    const bukaHapus = u => { if (confirm(`Hapus akun ${u.nama} (${u.email || '-'}) secara permanen? Tidak bisa dibatalkan.`)) rpcAkun('admin_hapus_akun', { p_user: u.id }, 'Akun dihapus'); };
+    const bukaLainnya = u => {
+      const m = modal(`<h3>Kelola akun</h3><b>${esc(u.nama)}</b><div class="mut">${esc(u.email || '-')}</div><br>${can('akun.edit') ? '<button class="btn ghost full" id="k-pw">Ganti password</button><br><br><button class="btn ghost full" id="k-em">Ubah email</button><br><br>' : ''}${can('akun.hapus') ? '<button class="btn ghost full" id="k-del" style="color:var(--r)">Hapus akun</button><br><br>' : ''}<button class="btn full" id="x">Tutup</button>`);
+      m.querySelector('#x').onclick = () => m.remove();
+      const on = (id, fn) => { const el = m.querySelector(id); if (el) el.onclick = () => { m.remove(); fn(u); }; };
+      on('#k-pw', bukaPassword); on('#k-em', bukaEmail); on('#k-del', bukaHapus);
+    };
     $('#ul').onclick = e => {
       const b = e.target.closest('[data-act]'); if (!b) return; const u = data.find(x => x.id === b.dataset.id);
-      if (b.dataset.act === 'aktif') { const on = b.dataset.v === '1'; if (confirm(`${on ? 'Aktifkan' : 'Nonaktifkan'} akun ${u.nama}?`)) call(u, u.role, u.perms || [], on, null, on ? 'Akun diaktifkan' : 'Akun dinonaktifkan'); }
+      if (b.dataset.act === 'konfirmasi') bukaKonfirmasi(u);
+      else if (b.dataset.act === 'lain') bukaLainnya(u);
+      else if (b.dataset.act === 'aktif') { const on = b.dataset.v === '1'; if (confirm(`${on ? 'Aktifkan' : 'Nonaktifkan'} akun ${u.nama}?`)) call(u, u.role, u.perms || [], on, null, on ? 'Akun diaktifkan' : 'Akun dinonaktifkan'); }
       else if (b.dataset.act === 'nama') {
         const m = modal(`<h3>Ubah nama</h3><input id="nm" value="${esc(u.nama)}"><br><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
         m.querySelector('#x').onclick = () => m.remove();
@@ -105,8 +140,8 @@ function modules3(c) {
       }
     };
     const au = $('#au'); if (au) au.onclick = () => {
-      const m = modal(`<h3>Tambah akun</h3><label>Nama</label><input id="nm"><label>Email</label><input id="em" type="email" autocapitalize="none" autocorrect="off" spellcheck="false"><label>Password (min. 6 karakter)</label><input id="pw" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-        <p class="mut" style="background:var(--os);padding:10px;border-radius:12px">Akun baru langsung aktif dengan hak akses di bawah. Catat password lalu berikan ke orangnya. Kalau Supabase mewajibkan konfirmasi email, orang itu harus konfirmasi dulu (atau matikan "Confirm email" di Supabase).</p><div id="ae"></div><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Buat akun</button></div>`);
+      const m = modal(`<h3>Tambah akun</h3><label>Nama</label><input id="nm"><label>Email</label><input id="em" type="email" autocapitalize="none" autocorrect="off" spellcheck="false"><label>Password (min. 8 karakter)</label><input id="pw" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <p class="mut" style="background:var(--os);padding:10px;border-radius:12px">Akun baru langsung aktif dengan hak akses di bawah, dan emailnya otomatis dikonfirmasi (tidak perlu menunggu email masuk). Catat password lalu berikan ke orangnya.</p><div id="ae"></div><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Buat akun</button></div>`);
       const ed = accessEditor(m.querySelector('#ae'), { role: 'kasir', perms: TEMPLATE.kasir.filter(can) });
       m.querySelector('#x').onclick = () => m.remove();
       m.querySelector('#ok').onclick = async () => {
@@ -120,7 +155,8 @@ function modules3(c) {
           const uid = d?.user?.id; if (!uid || (d.user.identities && d.user.identities.length === 0)) throw new Error('Email ini sudah terdaftar.');
           const { error: e2 } = await db.rpc('set_user_access', { p_user: uid, p_role: v.role, p_perms: v.perms, p_aktif: true, p_nama: nama });
           if (e2) throw new Error('Akun dibuat tetapi hak akses gagal diatur: ' + MIG(e2) + ' Atur manual di daftar akun.');
-          m.remove(); toast(d.session ? 'Akun dibuat' : 'Akun dibuat. Orang tersebut perlu konfirmasi email dulu.'); akun();
+          const { error: e3 } = await db.rpc('admin_konfirmasi_akun', { p_user: uid });
+          m.remove(); toast(!e3 ? 'Akun dibuat dan langsung bisa masuk' : d.session ? 'Akun dibuat' : 'Akun dibuat, tapi email belum terkonfirmasi. ' + MIGA(e3) + ' Lalu tekan "Konfirmasi email" di daftar akun.'); akun();
         } catch (e) { toast(/rate limit/i.test(e.message || '') ? 'Terlalu banyak percobaan. Tunggu beberapa menit.' : (e.message || MIG(e))); b.disabled = false; }
       };
     };
@@ -132,11 +168,11 @@ function modules3(c) {
   const AKSI = {
     ubah_harga_jual: 'Ubah harga jual', ubah_modal: 'Ubah harga modal', ubah_hpp_bahan: 'Ubah HPP bahan', tambah_stok: 'Tambah stok', koreksi_stok: 'Koreksi stok',
     tambah_stok_bahan: 'Tambah stok bahan', koreksi_stok_bahan: 'Koreksi stok bahan', batalkan_transaksi: 'Batalkan transaksi', ubah_pengaturan_toko: 'Ubah pengaturan toko',
-    ubah_akses: 'Ubah akun / hak akses', tambah_produk: 'Tambah barang', aktifkan_produk: 'Aktifkan barang', nonaktifkan_produk: 'Nonaktifkan barang', tambah_resep: 'Tambah resep', ubah_resep: 'Ubah resep',
+    ubah_akses: 'Ubah akun / hak akses', reset_password: 'Ganti password akun', ubah_email: 'Ubah email akun', konfirmasi_akun: 'Konfirmasi email akun', hapus_akun: 'Hapus akun', tambah_produk: 'Tambah barang', aktifkan_produk: 'Aktifkan barang', nonaktifkan_produk: 'Nonaktifkan barang', tambah_resep: 'Tambah resep', ubah_resep: 'Ubah resep',
     catat_produksi: 'Catat produksi', batalkan_produksi: 'Batalkan produksi', ubah_mode_rakitan: 'Ubah mode stok rakitan',
   };
   const FILTER = [['Semua', null], ['Harga & modal', ['ubah_harga_jual', 'ubah_modal', 'ubah_hpp_bahan']], ['Stok', ['tambah_stok', 'koreksi_stok', 'tambah_stok_bahan', 'koreksi_stok_bahan']],
-    ['Transaksi', ['batalkan_transaksi']], ['Toko', ['ubah_pengaturan_toko']], ['Akun & akses', ['ubah_akses']], ['Barang & resep', ['tambah_produk', 'aktifkan_produk', 'nonaktifkan_produk', 'tambah_resep', 'ubah_resep', 'ubah_mode_rakitan']], ['Produksi', ['catat_produksi', 'batalkan_produksi']]];
+    ['Transaksi', ['batalkan_transaksi']], ['Toko', ['ubah_pengaturan_toko']], ['Akun & akses', ['ubah_akses', 'reset_password', 'ubah_email', 'konfirmasi_akun', 'hapus_akun']], ['Barang & resep', ['tambah_produk', 'aktifkan_produk', 'nonaktifkan_produk', 'tambah_resep', 'ubah_resep', 'ubah_mode_rakitan']], ['Produksi', ['catat_produksi', 'batalkan_produksi']]];
   const KOLOM_TOKO = { nama_toko: 'nama', alamat: 'alamat', telepon: 'telepon', deskripsi: 'deskripsi', footer_struk: 'footer struk', qris_url: 'QRIS', rekening: 'rekening', lebar_kertas: 'ukuran kertas' };
   function describe(r) {
     const d = r.detail || {}, a = r.aksi;
@@ -155,6 +191,8 @@ function modules3(c) {
       if (d.aktif_dari !== d.aktif_ke) t.push(d.aktif_ke ? 'diaktifkan' : 'dinonaktifkan'); if ((d.izin_ditambah || []).length) t.push(`+${d.izin_ditambah.length} izin`); if ((d.izin_dicabut || []).length) t.push(`−${d.izin_dicabut.length} izin`);
       return t.join(' · ');
     }
+    if (a === 'ubah_email') return `${esc(d.nama)}: ${esc(d.dari)} → ${esc(d.ke)}`;
+    if (a === 'konfirmasi_akun' || a === 'hapus_akun') return `${esc(d.nama)} (${esc(d.email || '-')})`;
     if (a === 'tambah_produk') return `${esc(d.nama)} (jual ${rp(d.harga_jual)})`;
     return esc(d.nama || '');
   }
@@ -306,7 +344,7 @@ function modules3(c) {
         if (sec.title) { if (y > H - 40) { d.addPage(); head(); y = TOP; } d.setTextColor(20); d.setFont('helvetica', 'bold'); d.setFontSize(10); d.text(sec.title, M, y); y += 3; }
         d.autoTable({ startY: y, head: [sec.head], body: sec.body.length ? sec.body : [[{ content: 'Tidak ada data', colSpan: sec.head.length, styles: { halign: 'center' } }]], foot: sec.foot ? [sec.foot] : undefined, showFoot: 'lastPage',
           margin: { top: TOP, left: M, right: M, bottom: 16 }, styles: { fontSize: 8, cellPadding: 1.5, overflow: 'linebreak', textColor: 20 }, headStyles: { fillColor: [255, 138, 0], textColor: 255 }, footStyles: { fillColor: [240, 240, 240], textColor: 20, fontStyle: 'bold' },
-          columnStyles: sec.align.reduce((a, al, j) => { if (al === 'r') a[j] = { halign: 'right' }; return a; }, {}), rowPageBreak: 'avoid', didDrawPage: head });
+          columnStyles: sec.align.reduce((a, al, j) => { if (al === 'r') a[j] = { halign: 'right' }; return a; }, {}), rowPageBreak: 'avoid', didParseCell: h => { if ((h.section === 'head' || h.section === 'foot') && sec.align[h.column.index] === 'r') h.cell.styles.halign = 'right'; }, didDrawPage: head });
         y = d.lastAutoTable.finalY + 8;
       });
       if (doc.note) { if (y > H - 20) { d.addPage(); head(); y = TOP; } d.setFont('helvetica', 'italic'); d.setFontSize(8); d.setTextColor(90); d.text(doc.note, M, y - 2); }

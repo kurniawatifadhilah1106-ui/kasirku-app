@@ -70,6 +70,7 @@ textarea{width:100%;padding:11px 12px;border:1px solid #e3e1f0;border-radius:12p
 .bars i{background:linear-gradient(180deg,var(--a6),var(--a3));opacity:.55}
 .bars i.top{background:linear-gradient(180deg,var(--a4),var(--o));opacity:1}
 .st.menipis{background:#FFF0B3;color:var(--br)}
+.wk .grow>b+.st{display:inline-block;vertical-align:middle;margin:-5px 0 -5px 6px;line-height:1.3;position:relative;top:-1px}
 th{background:linear-gradient(90deg,var(--o),var(--a2))}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--a4);box-shadow:0 0 0 3px rgba(255,208,0,.35)}
 .login{box-shadow:0 12px 40px rgba(255,144,0,.18)}

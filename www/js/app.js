@@ -187,7 +187,9 @@ function loginView() {
     });
 
     if (error) {
-      toast('Login gagal: ' + error.message);
+      const msg = /not confirmed/i.test(error.message) ? 'Email belum dikonfirmasi. Minta admin menekan "Konfirmasi email" di menu Akun.'
+        : /invalid login/i.test(error.message) ? 'Email atau password salah.' : error.message;
+      toast('Login gagal: ' + msg);
       console.error('Supabase login error:', error);
     } else {
       start();
@@ -509,8 +511,20 @@ async function profil() {
   $('#main').innerHTML = `<div class="card"><div class="ph">👤</div><div class="grow"><b>${esc(me.nama)}</b><div class="mut">Peran: ${ROLE_LBL[me.role] || me.role}</div></div></div>
   <div class="card" style="display:block"><b>${esc(s.nama_toko || 'KasirKu')}</b><div class="mut">${esc(s.alamat || '-')} · ${esc(s.telepon || '-')}</div></div>
   <div class="card" style="display:block" id="pc"></div>
+  <div class="card" style="display:block"><b>Keamanan</b><div class="mut">Ganti password akunmu.</div><br><button class="btn ghost sm" id="gp">Ganti password</button></div>
   <br><button class="btn full" id="lo">Keluar</button>`;
   X.printerCard($('#pc')); $('#lo').onclick = () => $('#out').click();
+  $('#gp').onclick = () => {
+    const m = modal(`<h3>Ganti password</h3><label>Password baru (min. 8 karakter)</label><input id="p1" type="password" autocomplete="new-password"><label>Ulangi password baru</label><input id="p2" type="password" autocomplete="new-password"><br><br><div class="row"><button class="btn ghost" id="x">Batal</button><button class="btn" id="ok">Simpan</button></div>`);
+    m.querySelector('#x').onclick = () => m.remove();
+    m.querySelector('#ok').onclick = async () => {
+      const p1 = m.querySelector('#p1').value, p2 = m.querySelector('#p2').value;
+      if (p1.length < 8) return toast('Password minimal 8 karakter'); if (p1 !== p2) return toast('Ulangi password dengan sama persis');
+      const b = m.querySelector('#ok'); b.disabled = true; const { error } = await db.auth.updateUser({ password: p1 });
+      if (error) { toast('Gagal: ' + (/same|different/i.test(error.message) ? 'password baru harus berbeda dari yang lama' : error.message)); b.disabled = false; return; }
+      m.remove(); toast('Password diganti');
+    };
+  };
 }
 
 // ---------- LAPORAN ----------

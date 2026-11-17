@@ -34,7 +34,7 @@ where id = (select id from auth.users where email = 'EMAIL_ADMIN_KAMU');
 ```
 (`aktif = true` wajib: akun baru selalu mulai nonaktif, termasuk admin pertama.)
 
-**Database lama yang sudah berisi data:** backup dulu (lihat `docs/BACKUP_PEMULIHAN.md`), lalu jalankan berurutan yang belum pernah dijalankan: `migrasi_v2.sql`, `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, `migrasi_v3_perbaikan.sql`. Jangan jalankan file setup lengkap di database yang sudah berisi data.
+**Database lama yang sudah berisi data:** backup dulu (lihat `docs/BACKUP_PEMULIHAN.md`), lalu jalankan berurutan yang belum pernah dijalankan: `migrasi_v2.sql`, `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, `migrasi_v3_perbaikan.sql`, `migrasi_v3_akun_admin.sql`. Jangan jalankan file setup lengkap di database yang sudah berisi data.
 
 Setelah itu isi `www/config.js` (Project URL + anon/publishable key; **jangan** service_role). Atur juga Supabase Auth sesuai `docs/KEAMANAN.md` (rate limit, CAPTCHA, leaked password protection).
 
@@ -209,7 +209,7 @@ Tips menjaga kompatibilitas: jangan mengubah nama kolom/RPC Supabase secara dras
 - **Izin kamera** ditambahkan di `AndroidManifest.xml` untuk scan barcode dan foto barang.
 - **Layar penuh Android 15+**: ditangani otomatis oleh Capacitor 8 (`SystemBars`), tidak perlu CSS tambahan.
 - **File demo** (`demo.html`, `demo-lama.html`, `web-demo.html`, `demo.js`) otomatis dibuang dari APK oleh workflow.
-- **Tampilan baru** (menu bawah di HP, sidebar di layar lebar, tema oranye-kuning) dipasang lewat `www/web.css` dan `www/js/web-shell.js`, dimuat setelah file lama oleh `index.html` dan `web-demo.html`. `demo-lama.html` adalah salinan demo bertampilan lama yang dipakai 44 tes otomatis. Untuk kembali ke tampilan lama, hapus dua baris yang memuat file itu dari `index.html` dan `demo.html`.
+- **Tampilan baru** (menu bawah di HP, sidebar di layar lebar, tema oranye-kuning) dipasang lewat `www/web.css` dan `www/js/web-shell.js`, dimuat setelah file lama oleh `index.html` dan `web-demo.html`. `demo-lama.html` adalah salinan demo bertampilan lama yang dipakai tes otomatis. Untuk kembali ke tampilan lama, hapus dua baris yang memuat file itu dari `index.html` dan `demo.html`.
 - **Ikon dan splash** baru. Untuk mengganti, timpa file di `resources/` lalu jalankan `npx capacitor-assets generate --android`.
 
 ## Batasan yang perlu kamu tahu

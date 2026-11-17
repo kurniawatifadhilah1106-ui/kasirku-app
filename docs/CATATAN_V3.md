@@ -2,7 +2,7 @@
 
 ## Urutan memasang (PENTING)
 1. **Backup Supabase** dulu (Database > Backups, atau ekspor tabel). Sebaiknya coba dulu di project Supabase salinan.
-2. SQL Editor, jalankan **berurutan**: `migrasi_v2.sql` (kalau belum), `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, lalu `migrasi_v3_perbaikan.sql` (patch perbaikan: produksi, stok pecahan, mode rakitan, view audit aman). Masing-masing satu transaksi dan aman diulang; jika error, tidak ada yang berubah.
+2. SQL Editor, jalankan **berurutan**: `migrasi_v2.sql` (kalau belum), `migrasi_v3.sql`, `migrasi_v3_tahap2.sql`, lalu `migrasi_v3_perbaikan.sql` dan `migrasi_v3_akun_admin.sql` (patch perbaikan: produksi, stok pecahan, mode rakitan, view audit aman). Masing-masing satu transaksi dan aman diulang; jika error, tidak ada yang berubah.
 3. Baru pasang web / APK versi ini (aplikasi memanggil fungsi yang hanya ada setelah migrasi).
 4. Build APK: `package-lock.json` sudah diperbarui dan memuat plugin scanner ML Kit. Setelah build APK debug pertama berhasil, workflow boleh dikembalikan dari `npm install` ke `npm ci`.
 
@@ -35,6 +35,13 @@
 - Bug: hasil pencarian lama yang datang terlambat menimpa hasil terbaru di tab Barang dan Kasir (`app.js`, penomoran permintaan `seq`/`rseq`).
 - Bug demo: data contoh hari ini bisa bertanggal di masa depan sehingga transaksi baru tidak tampil paling atas di Riwayat (`demo.js`).
 - Tes disesuaikan dengan tombol V3 (Cetak Struk Bluetooth, Unduh PDF, Bagikan) dan menunggu daftar terfilter sebelum mengecek isinya.
+
+## Kelola akun oleh admin (`migrasi_v3_akun_admin.sql`)
+Jalankan sekali di SQL Editor setelah `migrasi_v3_perbaikan.sql` (aman diulang). Menambah: ganti password akun lain, ubah email, konfirmasi email, hapus akun, dan status konfirmasi email di daftar akun.
+- Akun baru yang dibuat dari aplikasi otomatis dikonfirmasi, jadi bisa langsung masuk tanpa menunggu email. Untuk akun lama yang terlanjur "belum dikonfirmasi", tekan **Konfirmasi email** di menu Akun.
+- Hapus akun hanya untuk akun yang belum punya riwayat (transaksi, shift, aktivitas). Yang sudah punya riwayat ditolak supaya laporan utuh; pakai **Nonaktifkan**.
+- Semua dicek di server (izin `akun.edit` / `akun.hapus`); akun admin hanya bisa dikelola admin.
+- Disarankan juga mematikan **Authentication > Providers > Email > Confirm email** di Supabase, supaya tidak ada email konfirmasi yang terkirim (dan kena batas kirim email).
 
 ## Patch perbaikan V3 (`migrasi_v3_perbaikan.sql`)
 - **Stok pecahan**: stok barang dan komponen resep boleh 4 desimal (0,1 atau 0,75 per porsi). Kebutuhan yang membulat ke 0 ditolak dengan pesan jelas.
