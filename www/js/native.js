@@ -45,7 +45,7 @@
     App.addListener('backButton', () => {
       const ov = document.querySelectorAll('.ov');
       if (ov.length) { ov[ov.length - 1].remove(); return; }
-      const on = document.querySelector('nav button.on'), home = document.querySelector('nav button[data-t="kasir"]');
+      const on = document.querySelector('nav button.on, .bnav button.on'), home = document.querySelector('nav button[data-t="kasir"], .bnav button[data-go="kasir"]');
       if (on && home && on !== home) { home.click(); return; }
       App.exitApp();
     });

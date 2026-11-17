@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 
 // Data contoh di demo.js: Teh Botol 450ml = Rp5.000 (stok 60), Gula Pasir 1kg = stok 3.
 async function masuk(page, role = '') {
-  await page.goto('/demo.html' + (role ? `?role=${role}` : ''));
+  await page.goto('/demo-lama.html' + (role ? `?role=${role}` : ''));
   await expect(page.locator('nav')).toBeVisible({ timeout: 10_000 }); // splash ~1 detik
 }
 const tab = (page, nama) => page.locator(`nav button[data-t="${nama}"]`).click();
