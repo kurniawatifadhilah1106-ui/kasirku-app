@@ -1,0 +1,24 @@
+node_modules/
+test-results/
+playwright-report/
+*.jks
+*.keystore
+.DS_Store
+
+# Environment dan kredensial
+.env
+.env.*
+!.env.example
+
+# Android local secrets
+local.properties
+*.jks
+*.keystore
+key.properties
+
+# Dependencies dan hasil build
+node_modules/
+dist/
+build/
+test-results/
+playwright-report/
